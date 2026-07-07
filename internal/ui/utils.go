@@ -17,6 +17,8 @@ import (
 	"github.com/MPCodeWriter21/Tigo/pkg/utils"
 )
 
+var killedText string
+
 func doNothing(g *gocui.Gui, v *gocui.View) error { return nil }
 
 func quit(g *gocui.Gui, v *gocui.View) error {
@@ -197,12 +199,97 @@ func centeredFprintf(v *gocui.View, format string, a ...any) (int, error) {
 	return paddingLength, err
 }
 
+func cursorLeftWord(v *gocui.View) error {
+	cx, cy := v.Cursor()
+	line, err := v.Line(cy)
+	if err != nil {
+		return err
+	}
+	runes := []rune(line)
+
+	if cx <= 0 {
+		if cy > 0 {
+			prevLine, err := v.Line(cy - 1)
+			if err != nil {
+				return err
+			}
+			v.SetCursor(len([]rune(prevLine)), cy-1)
+		}
+		return nil
+	}
+
+	pos := cx - 1
+	// Skip whitespace
+	for pos >= 0 && (runes[pos] == ' ' || runes[pos] == '\t') {
+		pos--
+	}
+	// Skip non-whitespace, non-word chars (punctuation)
+	for pos >= 0 && runes[pos] != ' ' && runes[pos] != '\t' && !isWordRune(runes[pos]) {
+		pos--
+	}
+	// Skip word chars
+	for pos >= 0 && isWordRune(runes[pos]) {
+		pos--
+	}
+	v.SetCursor(pos+1, cy)
+	return nil
+}
+
+func cursorRightWord(v *gocui.View) error {
+	cx, cy := v.Cursor()
+	line, err := v.Line(cy)
+	if err != nil {
+		return err
+	}
+	runes := []rune(line)
+
+	if cx >= len(runes) {
+		if cy < v.LinesHeight()-1 {
+			v.SetCursor(0, cy+1)
+		}
+		return nil
+	}
+
+	pos := cx
+	// If at a non-word, non-space char, skip past them
+	if pos < len(runes) && runes[pos] != ' ' && runes[pos] != '\t' && !isWordRune(runes[pos]) {
+		for pos < len(runes) && runes[pos] != ' ' && runes[pos] != '\t' && !isWordRune(runes[pos]) {
+			pos++
+		}
+		return v.SetCursor(pos, cy)
+	}
+	// Skip word chars
+	for pos < len(runes) && isWordRune(runes[pos]) {
+		pos++
+	}
+	// Skip spaces to find next word
+	for pos < len(runes) && (runes[pos] == ' ' || runes[pos] == '\t') {
+		pos++
+	}
+	v.SetCursor(pos, cy)
+	return nil
+}
+
+func isWordRune(r rune) bool {
+	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_'
+}
+
 // An extension of gocui's default editor that supports
 // + Home and End keys
 func simpleEditor(v *gocui.View, key gocui.Key, ch rune, mod gocui.Modifier) {
 	if ch != 0 && mod == 0 {
 		v.EditWrite(ch)
 		return
+	}
+	if mod == gocui.ModAlt {
+		switch ch {
+		case 'f':
+			cursorRightWord(v)
+			return
+		case 'b':
+			cursorLeftWord(v)
+			return
+		}
 	}
 	_, cy := v.Cursor()
 
@@ -226,11 +313,58 @@ func simpleEditor(v *gocui.View, key gocui.Key, ch rune, mod gocui.Modifier) {
 		v.MoveCursor(-1, 0)
 	case gocui.KeyArrowRight:
 		v.MoveCursor(1, 0)
+	case gocui.KeyCtrlA:
+		v.SetCursor(0, cy)
+	case gocui.KeyCtrlE:
+		line, _ := v.Line(cy)
+		v.SetCursor(len([]rune(line)), cy)
+	case gocui.KeyCtrlU:
+		cx, _ := v.Cursor()
+		if cx > 0 {
+			line, _ := v.Line(cy)
+			runes := []rune(line)
+			killedText = string(runes[:cx])
+			for i := 0; i < cx; i++ {
+				v.EditDelete(true)
+			}
+		}
+	case gocui.KeyCtrlK:
+		cx, _ := v.Cursor()
+		line, _ := v.Line(cy)
+		runes := []rune(line)
+		if cx < len(runes) {
+			killedText = string(runes[cx:])
+			for i := cx; i < len(runes); i++ {
+				v.EditDelete(false)
+			}
+		}
+	case gocui.KeyCtrlW:
+		cx, _ := v.Cursor()
+		if cx > 0 {
+			line, _ := v.Line(cy)
+			runes := []rune(line)
+			pos := cx - 1
+			for pos >= 0 && (runes[pos] == ' ' || runes[pos] == '\t') {
+				pos--
+			}
+			for pos >= 0 && isWordRune(runes[pos]) {
+				pos--
+			}
+			start := pos + 1
+			killedText = string(runes[start:cx])
+			for i := start; i < cx; i++ {
+				v.EditDelete(true)
+			}
+		}
+	case gocui.KeyCtrlY:
+		for _, r := range killedText {
+			v.EditWrite(r)
+		}
 	case gocui.KeyHome:
 		v.SetCursor(0, cy)
 	case gocui.KeyEnd:
 		line, _ := v.Line(cy)
-		v.SetCursor(len(line), cy)
+		v.SetCursor(len([]rune(line)), cy)
 	case gocui.KeyTab:
 		v.EditWrite('\t')
 	case gocui.KeyEsc:
@@ -246,6 +380,16 @@ func oneLineEditor(v *gocui.View, key gocui.Key, ch rune, mod gocui.Modifier) {
 	if ch != 0 && mod == 0 {
 		v.EditWrite(ch)
 		return
+	}
+	if mod == gocui.ModAlt {
+		switch ch {
+		case 'f':
+			cursorRightWord(v)
+			return
+		case 'b':
+			cursorLeftWord(v)
+			return
+		}
 	}
 	_, cy := v.Cursor()
 
@@ -268,11 +412,58 @@ func oneLineEditor(v *gocui.View, key gocui.Key, ch rune, mod gocui.Modifier) {
 		v.MoveCursor(-1, 0)
 	case gocui.KeyArrowRight:
 		v.MoveCursor(1, 0)
+	case gocui.KeyCtrlA:
+		v.SetCursor(0, cy)
+	case gocui.KeyCtrlE:
+		line, _ := v.Line(cy)
+		v.SetCursor(len([]rune(line)), cy)
+	case gocui.KeyCtrlU:
+		cx, _ := v.Cursor()
+		if cx > 0 {
+			line, _ := v.Line(cy)
+			runes := []rune(line)
+			killedText = string(runes[:cx])
+			for range cx {
+				v.EditDelete(true)
+			}
+		}
+	case gocui.KeyCtrlK:
+		cx, _ := v.Cursor()
+		line, _ := v.Line(cy)
+		runes := []rune(line)
+		if cx < len(runes) {
+			killedText = string(runes[cx:])
+			for i := cx; i < len(runes); i++ {
+				v.EditDelete(false)
+			}
+		}
+	case gocui.KeyCtrlW:
+		cx, _ := v.Cursor()
+		if cx > 0 {
+			line, _ := v.Line(cy)
+			runes := []rune(line)
+			pos := cx - 1
+			for pos >= 0 && (runes[pos] == ' ' || runes[pos] == '\t') {
+				pos--
+			}
+			for pos >= 0 && isWordRune(runes[pos]) {
+				pos--
+			}
+			start := pos + 1
+			killedText = string(runes[start:cx])
+			for i := start; i < cx; i++ {
+				v.EditDelete(true)
+			}
+		}
+	case gocui.KeyCtrlY:
+		for _, r := range killedText {
+			v.EditWrite(r)
+		}
 	case gocui.KeyHome:
 		v.SetCursor(0, cy)
 	case gocui.KeyEnd:
 		line, _ := v.Line(cy)
-		v.SetCursor(len(line), cy)
+		v.SetCursor(len([]rune(line)), cy)
 	case gocui.KeyTab:
 		v.EditWrite('\t')
 	case gocui.KeyEsc:

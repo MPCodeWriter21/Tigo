@@ -105,6 +105,18 @@ func _taskDescriptionEditor(v *gocui.View, key gocui.Key, ch rune, mod gocui.Mod
 		checkTrigger(v)
 		return
 	}
+	if mod == gocui.ModAlt {
+		switch ch {
+		case 'f':
+			cursorRightWord(v)
+			checkTrigger(v)
+			return
+		case 'b':
+			cursorLeftWord(v)
+			checkTrigger(v)
+			return
+		}
+	}
 	_, cy := v.Cursor()
 
 	switch key {
@@ -133,11 +145,58 @@ func _taskDescriptionEditor(v *gocui.View, key gocui.Key, ch rune, mod gocui.Mod
 		v.MoveCursor(-1, 0)
 	case gocui.KeyArrowRight:
 		v.MoveCursor(1, 0)
+	case gocui.KeyCtrlA:
+		v.SetCursor(0, cy)
+	case gocui.KeyCtrlE:
+		line, _ := v.Line(cy)
+		v.SetCursor(len([]rune(line)), cy)
+	case gocui.KeyCtrlU:
+		cx, _ := v.Cursor()
+		if cx > 0 {
+			line, _ := v.Line(cy)
+			runes := []rune(line)
+			killedText = string(runes[:cx])
+			for range cx {
+				v.EditDelete(true)
+			}
+		}
+	case gocui.KeyCtrlK:
+		cx, _ := v.Cursor()
+		line, _ := v.Line(cy)
+		runes := []rune(line)
+		if cx < len(runes) {
+			killedText = string(runes[cx:])
+			for i := cx; i < len(runes); i++ {
+				v.EditDelete(false)
+			}
+		}
+	case gocui.KeyCtrlW:
+		cx, _ := v.Cursor()
+		if cx > 0 {
+			line, _ := v.Line(cy)
+			runes := []rune(line)
+			pos := cx - 1
+			for pos >= 0 && (runes[pos] == ' ' || runes[pos] == '\t') {
+				pos--
+			}
+			for pos >= 0 && isWordRune(runes[pos]) {
+				pos--
+			}
+			start := pos + 1
+			killedText = string(runes[start:cx])
+			for i := start; i < cx; i++ {
+				v.EditDelete(true)
+			}
+		}
+	case gocui.KeyCtrlY:
+		for _, r := range killedText {
+			v.EditWrite(r)
+		}
 	case gocui.KeyHome:
 		v.SetCursor(0, cy)
 	case gocui.KeyEnd:
 		line, _ := v.Line(cy)
-		v.SetCursor(len(line), cy)
+		v.SetCursor(len([]rune(line)), cy)
 	case gocui.KeyTab:
 		setCurrentViewCallback("taskDialogPriority")(ac.g, v)
 		return
@@ -154,6 +213,16 @@ func _taskPriorityEditor(v *gocui.View, key gocui.Key, ch rune, mod gocui.Modifi
 	if ch >= '0' && ch <= '9' && mod == 0 {
 		v.EditWrite(ch)
 		return
+	}
+	if mod == gocui.ModAlt {
+		switch ch {
+		case 'f':
+			cursorRightWord(v)
+			return
+		case 'b':
+			cursorLeftWord(v)
+			return
+		}
 	}
 	_, cy := v.Cursor()
 
@@ -172,6 +241,11 @@ func _taskPriorityEditor(v *gocui.View, key gocui.Key, ch rune, mod gocui.Modifi
 		v.MoveCursor(-1, 0)
 	case gocui.KeyArrowRight:
 		v.MoveCursor(1, 0)
+	case gocui.KeyCtrlA:
+		v.SetCursor(0, cy)
+	case gocui.KeyCtrlE:
+		line, _ := v.Line(cy)
+		v.SetCursor(len([]rune(line)), cy)
 	case gocui.KeyHome:
 		// Go to the first non-space character in the line
 		line, _ := v.Line(cy)
@@ -186,7 +260,7 @@ func _taskPriorityEditor(v *gocui.View, key gocui.Key, ch rune, mod gocui.Modifi
 			return r != ' '
 		})
 		if lastNonSpaceIndex == -1 {
-			lastNonSpaceIndex = len(line) - 1
+			lastNonSpaceIndex = len([]rune(line)) - 1
 		}
 		v.SetCursor(lastNonSpaceIndex+1, cy)
 	case gocui.KeyTab:
