@@ -724,6 +724,37 @@ func TestCmdSearch(t *testing.T) {
 				t.Errorf("expected no matches, got:\n%s", s)
 			}
 		}},
+		{"regex alternation", []string{"search", "DatabaseSetup|APIEndpoint", "--status", "*"}, false, func(t *testing.T, s string) {
+			if !strings.Contains(s, "DatabaseSetup") || !strings.Contains(s, "APIEndpoint") {
+				t.Errorf("regex alternation should match both tasks, got:\n%s", s)
+			}
+			if strings.Contains(s, "DatabaseMigration") {
+				t.Errorf("regex alternation matched an unexpected task, got:\n%s", s)
+			}
+		}},
+		{"regex anchor", []string{"search", "^DatabaseM", "--status", "*"}, false, func(t *testing.T, s string) {
+			if !strings.Contains(s, "DatabaseMigration") {
+				t.Errorf("anchored regex should match DatabaseMigration, got:\n%s", s)
+			}
+			if strings.Contains(s, "DatabaseSetup") {
+				t.Errorf("anchored regex should not match DatabaseSetup, got:\n%s", s)
+			}
+		}},
+		{"regex group", []string{"search", "Database(Setup|Migration)", "--status", "*"}, false, func(t *testing.T, s string) {
+			if !strings.Contains(s, "DatabaseSetup") || !strings.Contains(s, "DatabaseMigration") {
+				t.Errorf("group regex should match both, got:\n%s", s)
+			}
+		}},
+		{"invalid regex falls back to literal", []string{"search", "[", "--status", "*"}, false, func(t *testing.T, s string) {
+			if !strings.Contains(s, "No matching tasks") {
+				t.Errorf("invalid regex should fall back to a literal search, got:\n%s", s)
+			}
+		}},
+		{"literal fallback matches", []string{"search", "Database(", "--status", "*"}, false, func(t *testing.T, s string) {
+			if !strings.Contains(s, "No matching tasks") {
+				t.Errorf("unmatched literal should find nothing, got:\n%s", s)
+			}
+		}},
 		{"with limit", []string{"search", "Database", "--status", "*", "--limit", "1"}, false, func(t *testing.T, s string) {
 			lines := strings.Count(s, "\n")
 			if lines > 2 {
