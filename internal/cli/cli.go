@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -947,10 +946,7 @@ func cmdSearch(root string, cfg *config.TigoConfig, args []string) error {
 	}
 
 	statuses := parseStatusFilter(statusFilter)
-	re, err := regexp.Compile("(?i)" + query)
-	if err != nil {
-		re = regexp.MustCompile("(?i)" + regexp.QuoteMeta(query))
-	}
+	re := utils.SearchQueryRegEx(query)
 	var results []*task.Task
 	for _, t := range tasks {
 		if !matchesStatus(t, statuses) {

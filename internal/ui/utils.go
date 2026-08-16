@@ -120,7 +120,7 @@ func searchedFprintf(v *gocui.View, format string, a ...any) {
 	line := fmt.Sprintf(format, a...)
 	// If the search query is not empty, highlight the searched query
 	if searchQuery.value != "" {
-		re := regexp.MustCompile("(?i)" + searchQuery.value)
+		re := utils.SearchQueryRegEx(searchQuery.value)
 		// Get all the positions where line matches the given search query, and insert the highlight color before the match and the reset color after the match
 		matches := re.FindAllStringIndex(line, -1)
 		// Find all the places ANSI escape codes are
@@ -525,8 +525,7 @@ func loadTasks() error {
 			allTasksCount++
 			// If the search query is a task id, show the task no matter what
 			if utils.IDRegEx.MatchString(searchQuery.value) {
-				idMatched, err := regexp.MatchString("(?i)"+searchQuery.value, t.ID)
-				if err == nil && idMatched {
+				if utils.SearchQueryRegEx(searchQuery.value).MatchString(t.ID) {
 					tasks = append(tasks, t)
 					continue
 				}
@@ -536,11 +535,11 @@ func loadTasks() error {
 				continue
 			}
 			if searchQuery.value != "" {
+				re := utils.SearchQueryRegEx(searchQuery.value)
 				if searchQuery.type_ == tagQuery {
 					tagMatched := false
 					for _, tag := range t.Tags {
-						matched, err := regexp.MatchString("(?i)"+searchQuery.value, tag)
-						if err == nil && matched {
+						if re.MatchString(tag) {
 							tagMatched = true
 							break
 						}
@@ -549,8 +548,7 @@ func loadTasks() error {
 						continue
 					}
 				} else if searchQuery.type_ == normalQuery {
-					matched, err := regexp.MatchString("(?i)"+searchQuery.value, t.Title+t.Description+strings.Join(t.Tags, " "))
-					if err != nil || !matched {
+					if !re.MatchString(t.Title + t.Description + strings.Join(t.Tags, " ")) {
 						continue
 					}
 				} else {

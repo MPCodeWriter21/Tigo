@@ -879,3 +879,58 @@ func TestDueColor_EdgeCases(t *testing.T) {
 		t.Errorf("DueColor(exactly 7d) = %q, want cyan (this week)", c)
 	}
 }
+
+// ---------------------------------------------------------------------------
+// SearchQueryRegEx
+// ---------------------------------------------------------------------------
+
+func TestSearchQueryRegEx_ValidRegex(t *testing.T) {
+	re := SearchQueryRegEx("Data(base|flow)")
+	if !re.MatchString("database") {
+		t.Error("SearchQueryRegEx(valid regex) should still match as a regex")
+	}
+	if re.MatchString("dataXflow") {
+		t.Error("SearchQueryRegEx(valid regex) should not match outside the alternation")
+	}
+}
+
+func TestSearchQueryRegEx_InvalidRegexTreatsAsString(t *testing.T) {
+	re := SearchQueryRegEx("[")
+	if !re.MatchString("data[base") {
+		t.Error("SearchQueryRegEx(\"[\") should match as a literal string")
+	}
+}
+
+func TestSearchQueryRegEx_InvalidRegexEscapesMetacharacters(t *testing.T) {
+	re := SearchQueryRegEx("a.b(")
+	if !re.MatchString("a.b(") {
+		t.Error("SearchQueryRegEx(\"a.b(\") should match the literal \"a.b(\"")
+	}
+	if re.MatchString("axb(") {
+		t.Error("SearchQueryRegEx(\"a.b(\") should not treat '.' as a regex wildcard")
+	}
+}
+
+func TestSearchQueryRegEx_InvalidRegexParenthesis(t *testing.T) {
+	re := SearchQueryRegEx("Database(")
+	if !re.MatchString("Database(") {
+		t.Error("SearchQueryRegEx(\"Database(\") should match the literal \"Database(\"")
+	}
+	if re.MatchString("Database") {
+		t.Error("SearchQueryRegEx(\"Database(\") should not match \"Database\" alone")
+	}
+}
+
+func TestSearchQueryRegEx_IsCaseInsensitive(t *testing.T) {
+	re := SearchQueryRegEx("database")
+	if !re.MatchString("DATABASE") {
+		t.Error("SearchQueryRegEx should be case-insensitive")
+	}
+}
+
+func TestSearchQueryRegEx_EmptyQuery(t *testing.T) {
+	re := SearchQueryRegEx("")
+	if !re.MatchString("anything") {
+		t.Error("SearchQueryRegEx(\"\") should match everything")
+	}
+}

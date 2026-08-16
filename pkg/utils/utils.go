@@ -49,6 +49,17 @@ func TextLen(text string) int {
 	return utf8.RuneCountInString(AllANSIRegex.ReplaceAllString(text, ""))
 }
 
+// SearchQueryRegEx compiles a search query as a case-insensitive regular
+// expression. If the query is not a valid regex, it is treated as a plain
+// string by escaping all regex metacharacters.
+func SearchQueryRegEx(query string) *regexp.Regexp {
+	re, err := regexp.Compile("(?i)" + query)
+	if err != nil {
+		return regexp.MustCompile("(?i)" + regexp.QuoteMeta(query))
+	}
+	return re
+}
+
 // CalcVisualLines returns the number of visual lines the given text would
 // occupy when word-wrapped to contentWidth columns.
 func CalcVisualLines(content string, contentWidth int) int {
