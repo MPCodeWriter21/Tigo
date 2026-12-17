@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -136,35 +135,23 @@ func findTaskByID(root, id string) (*task.Task, error) {
 	return task.Parse(id, taskPath)
 }
 
-// parseStatusFilter parses a --status flag value.
-// Returns the list of statuses to accept.
-// If the value is empty or "*", returns nil (accept all).
-// Multiple statuses can be comma-separated: "open,closed,custom".
-func parseStatusFilter(raw string) []string {
+// matchesStatusFilter applies a raw --status value.
+// The default (empty) matches every status except CLOSED, matching the TUI.
+func matchesStatusFilter(t *task.Task, raw string) bool {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || raw == "*" {
-		return nil
+	if raw == "" {
+		return !strings.EqualFold(t.Status, "CLOSED")
 	}
-	var statuses []string
-	for s := range strings.SplitSeq(raw, ",") {
-		s = strings.TrimSpace(s)
-		if s != "" {
-			statuses = append(statuses, strings.ToUpper(s))
-		}
-	}
-	if len(statuses) == 0 {
-		return nil
-	}
-	return statuses
-}
-
-// matchesStatus checks if a task's status is in the given list.
-// If statuses is nil, all statuses match.
-func matchesStatus(t *task.Task, statuses []string) bool {
-	if statuses == nil {
+	if raw == "*" {
 		return true
 	}
-	return slices.Contains(statuses, t.Status)
+	for part := range strings.SplitSeq(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" && strings.EqualFold(part, t.Status) {
+			return true
+		}
+	}
+	return false
 }
 
 // isTaskOverdue reports whether the task has a due date before now.
@@ -206,7 +193,7 @@ func cmdHelp(args []string) error {
 	case "list":
 		fmt.Println("Usage: list [--status <status>] [--tag <tag>] [--priority-min <n>] [--priority-max <n>] [--sort <field>] [--limit <n>]")
 		fmt.Println("  List tasks, optionally filtered and sorted.")
-		fmt.Println("  --status: open, closed, *, or comma-separated (default: open)")
+		fmt.Println("  --status: open, closed, *, or comma-separated (default: all except closed)")
 		fmt.Println("  --sort: id, priority, due-date, title (default: from config)")
 		fmt.Println()
 		fmt.Println("Examples:")
@@ -223,7 +210,7 @@ func cmdHelp(args []string) error {
 		fmt.Println("Examples:")
 		fmt.Println("  tigo -c show 20260630-123456")
 	case "edit":
-		fmt.Println("Usage: edit <id> [--title <t>] [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>] [--status <open|closed>]")
+		fmt.Println("Usage: edit <id> [--title <t>] [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>] [--status <status>]")
 		fmt.Println("  Edit an existing task. Only provided fields are changed.")
 		fmt.Println("  Use --due \"\" to clear the due date.")
 		fmt.Println()
@@ -252,7 +239,7 @@ func cmdHelp(args []string) error {
 	case "tags":
 		fmt.Println("Usage: tags [--status <status>] [--sort <name|count>]")
 		fmt.Println("  Show the number of tasks per tag.")
-		fmt.Println("  --status: open, closed, *, or comma-separated (default: open)")
+		fmt.Println("  --status: open, closed, *, or comma-separated (default: all except closed)")
 		fmt.Println()
 		fmt.Println("Examples:")
 		fmt.Println("  tigo -c tags")
@@ -262,7 +249,7 @@ func cmdHelp(args []string) error {
 	case "top":
 		fmt.Println("Usage: top <n> [--status <status>]")
 		fmt.Println("  Show the top n tasks by priority (highest first).")
-		fmt.Println("  --status: open, closed, *, or comma-separated (default: open)")
+		fmt.Println("  --status: open, closed, *, or comma-separated (default: all except closed)")
 		fmt.Println()
 		fmt.Println("Examples:")
 		fmt.Println("  tigo -c top 5")
@@ -271,7 +258,7 @@ func cmdHelp(args []string) error {
 	case "next":
 		fmt.Println("Usage: next [--status <status>]")
 		fmt.Println("  Show the next task due.")
-		fmt.Println("  --status: open, closed, *, or comma-separated (default: open)")
+		fmt.Println("  --status: open, closed, *, or comma-separated (default: all except closed)")
 		fmt.Println()
 		fmt.Println("Examples:")
 		fmt.Println("  tigo -c next")
@@ -280,7 +267,7 @@ func cmdHelp(args []string) error {
 	case "overdue":
 		fmt.Println("Usage: overdue [--status <status>]")
 		fmt.Println("  Show all overdue tasks.")
-		fmt.Println("  --status: open, closed, *, or comma-separated (default: open)")
+		fmt.Println("  --status: open, closed, *, or comma-separated (default: all except closed)")
 		fmt.Println()
 		fmt.Println("Examples:")
 		fmt.Println("  tigo -c overdue")
@@ -289,7 +276,7 @@ func cmdHelp(args []string) error {
 	case "search":
 		fmt.Println("Usage: search <query> [--status <status>] [--limit <n>]")
 		fmt.Println("  Search tasks by title, description, or tags.")
-		fmt.Println("  --status: open, closed, *, or comma-separated (default: open)")
+		fmt.Println("  --status: open, closed, *, or comma-separated (default: all except closed)")
 		fmt.Println()
 		fmt.Println("Examples:")
 		fmt.Println("  tigo -c search database")
@@ -404,7 +391,7 @@ func cmdCreate(root string, cfg *config.TigoConfig, args []string) error {
 
 // cmdList handles the 'list' command.
 func cmdList(root string, cfg *config.TigoConfig, args []string) error {
-	statusFilter := "OPEN"
+	statusFilter := ""
 	tagFilter := ""
 	priorityMin := -1
 	priorityMax := -1
@@ -475,10 +462,9 @@ func cmdList(root string, cfg *config.TigoConfig, args []string) error {
 	}
 
 	// Apply filters
-	statuses := parseStatusFilter(statusFilter)
 	var filtered []*task.Task
 	for _, t := range tasks {
-		if !matchesStatus(t, statuses) {
+		if !matchesStatusFilter(t, statusFilter) {
 			continue
 		}
 		if tagFilter != "" {
@@ -582,7 +568,7 @@ func cmdShow(root string, args []string) error {
 // cmdEdit handles the 'edit' command.
 func cmdEdit(root string, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: edit <id> [--title <t>] [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>] [--status <open|closed>]")
+		return fmt.Errorf("usage: edit <id> [--title <t>] [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>] [--status <status>]")
 	}
 
 	t, unlock, err := findTaskByIDLocked(root, args[0])
@@ -745,7 +731,7 @@ func cmdOpen(root string, args []string) error {
 
 // cmdTags handles the 'tags' command.
 func cmdTags(root string, args []string) error {
-	statusFilter := "OPEN"
+	statusFilter := ""
 	sortBy := "count"
 
 	for i := 0; i < len(args); i++ {
@@ -775,14 +761,13 @@ func cmdTags(root string, args []string) error {
 		return err
 	}
 
-	statuses := parseStatusFilter(statusFilter)
 	type tagAggregate struct {
 		count     int
 		spellings map[string]int
 	}
 	aggregates := make(map[string]*tagAggregate)
 	for _, t := range tasks {
-		if !matchesStatus(t, statuses) {
+		if !matchesStatusFilter(t, statusFilter) {
 			continue
 		}
 		for _, tag := range t.Tags {
@@ -841,7 +826,7 @@ func cmdTags(root string, args []string) error {
 // cmdTop handles the 'top' command.
 func cmdTop(root string, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: top <n> [--status <open|closed>]")
+		return fmt.Errorf("usage: top <n> [--status <status>]")
 	}
 
 	n, err := strconv.Atoi(args[0])
@@ -849,7 +834,7 @@ func cmdTop(root string, args []string) error {
 		return fmt.Errorf("invalid count: %q (must be a positive integer)", args[0])
 	}
 
-	statusFilter := "OPEN"
+	statusFilter := ""
 	for i := 1; i < len(args); i++ {
 		switch args[i] {
 		case "--status":
@@ -869,10 +854,9 @@ func cmdTop(root string, args []string) error {
 	}
 
 	// Filter and sort by priority descending
-	statuses := parseStatusFilter(statusFilter)
 	var filtered []*task.Task
 	for _, t := range tasks {
-		if !matchesStatus(t, statuses) {
+		if !matchesStatusFilter(t, statusFilter) {
 			continue
 		}
 		filtered = append(filtered, t)
@@ -902,7 +886,7 @@ func cmdTop(root string, args []string) error {
 
 // cmdNext handles the 'next' command.
 func cmdNext(root string, args []string) error {
-	statusFilter := "OPEN"
+	statusFilter := ""
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--status":
@@ -922,11 +906,10 @@ func cmdNext(root string, args []string) error {
 	}
 
 	// Only include upcoming tasks with a due date and matching status
-	statuses := parseStatusFilter(statusFilter)
 	now := time.Now()
 	var withDue []*task.Task
 	for _, t := range tasks {
-		if !matchesStatus(t, statuses) {
+		if !matchesStatusFilter(t, statusFilter) {
 			continue
 		}
 		if t.DueDateTime == nil || isTaskOverdue(t, now) {
@@ -951,7 +934,7 @@ func cmdNext(root string, args []string) error {
 
 // cmdOverdue handles the 'overdue' command.
 func cmdOverdue(root string, cfg *config.TigoConfig, args []string) error {
-	statusFilter := "OPEN"
+	statusFilter := ""
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--status":
@@ -970,11 +953,10 @@ func cmdOverdue(root string, cfg *config.TigoConfig, args []string) error {
 		return err
 	}
 
-	statuses := parseStatusFilter(statusFilter)
 	now := time.Now()
 	var overdue []*task.Task
 	for _, t := range tasks {
-		if !matchesStatus(t, statuses) {
+		if !matchesStatusFilter(t, statusFilter) {
 			continue
 		}
 		if t.DueDateTime == nil {
@@ -1004,11 +986,11 @@ func cmdOverdue(root string, cfg *config.TigoConfig, args []string) error {
 // cmdSearch handles the 'search' command.
 func cmdSearch(root string, cfg *config.TigoConfig, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: search <query> [--status <open|closed>] [--limit <n>]")
+		return fmt.Errorf("usage: search <query> [--status <status>] [--limit <n>]")
 	}
 
 	query := args[0]
-	statusFilter := "OPEN"
+	statusFilter := ""
 	limit := -1
 
 	for i := 1; i < len(args); i++ {
@@ -1039,11 +1021,10 @@ func cmdSearch(root string, cfg *config.TigoConfig, args []string) error {
 		return err
 	}
 
-	statuses := parseStatusFilter(statusFilter)
 	re := utils.SearchQueryRegEx(query)
 	var results []*task.Task
 	for _, t := range tasks {
-		if !matchesStatus(t, statuses) {
+		if !matchesStatusFilter(t, statusFilter) {
 			continue
 		}
 		if re.MatchString(t.Title) ||
@@ -1081,6 +1062,7 @@ func cmdStats(root string, args []string) error {
 	total := len(tasks)
 	openCount := 0
 	closedCount := 0
+	otherCount := 0
 	overdueCount := 0
 	now := time.Now()
 
@@ -1090,8 +1072,10 @@ func cmdStats(root string, args []string) error {
 			openCount++
 		case "CLOSED":
 			closedCount++
+		default:
+			otherCount++
 		}
-		if t.Status == "OPEN" && isTaskOverdue(t, now) {
+		if t.Status != "CLOSED" && isTaskOverdue(t, now) {
 			overdueCount++
 		}
 	}
@@ -1099,6 +1083,7 @@ func cmdStats(root string, args []string) error {
 	fmt.Printf("Total tasks:  %d\n", total)
 	fmt.Printf("Open:         %d\n", openCount)
 	fmt.Printf("Closed:       %d\n", closedCount)
+	fmt.Printf("Other:        %d\n", otherCount)
 	fmt.Printf("Overdue:      %d\n", overdueCount)
 	return nil
 }

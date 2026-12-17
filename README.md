@@ -152,6 +152,10 @@ Flags like `--status`, `--priority`, `--tags`, `--due`, `--description`, `--sort
 applicable commands.
 Use `tigo -c help <cmd>` for full usage details.
 
+By default status-filtered commands include every status except `CLOSED`,
+matching the TUI. Use `--status open` to show only `OPEN` tasks, or `--status '*'`
+to include closed tasks as well. Custom statuses are supported by `edit --status`.
+
 Task Format
 -----------
 

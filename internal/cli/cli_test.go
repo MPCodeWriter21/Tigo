@@ -1428,3 +1428,91 @@ func TestCmdConcurrentEditAndClose(t *testing.T) {
 		}
 	}
 }
+
+// TestCustomStatusCLIDefaults verifies custom statuses appear by default and
+// stats totals add up with an Other count.
+func TestCustomStatusCLIDefaults(t *testing.T) {
+	root, cfg := setupTest(t)
+
+	openID := createTestTask(t, root, "Open task", 50, []string{"shared"})
+	customID := createTestTask(t, root, "Custom task", 80, []string{"shared"})
+	closedID := createTestTask(t, root, "Closed task", 60, []string{"shared"})
+	if err := Run(root, cfg, []string{"edit", customID, "--status", "IN_PROGRESS", "--due", "2030-01-01"}); err != nil {
+		t.Fatalf("edit custom: %v", err)
+	}
+	if err := Run(root, cfg, []string{"close", closedID}); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	capture := func(args []string) string {
+		t.Helper()
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatalf("pipe: %v", err)
+		}
+		stdout := os.Stdout
+		os.Stdout = w
+		runErr := Run(root, cfg, args)
+		w.Close()
+		os.Stdout = stdout
+		if runErr != nil {
+			t.Fatalf("%v: %v", args, runErr)
+		}
+		var buf strings.Builder
+		readBuf := make([]byte, 4096)
+		for {
+			n, err := r.Read(readBuf)
+			if n > 0 {
+				buf.Write(readBuf[:n])
+			}
+			if err != nil {
+				break
+			}
+		}
+		return buf.String()
+	}
+
+	// Default commands include custom but not closed.
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"list", []string{"list"}},
+		{"search", []string{"search", "Custom"}},
+		{"top", []string{"top", "10"}},
+	} {
+		out := capture(tc.args)
+		if !strings.Contains(out, customID) {
+			t.Errorf("default %s should include custom status task:\n%s", tc.name, out)
+		}
+		if strings.Contains(out, closedID) {
+			t.Errorf("default %s should exclude closed task:\n%s", tc.name, out)
+		}
+	}
+	tagsOut := capture([]string{"tags"})
+	if !strings.Contains(tagsOut, "shared") || !strings.Contains(tagsOut, "2") {
+		t.Errorf("default tags should count custom and open tasks, got:\n%s", tagsOut)
+	}
+
+	openOut := capture([]string{"list", "--status", "open"})
+	if !strings.Contains(openOut, openID) || strings.Contains(openOut, customID) {
+		t.Errorf("--status open should include only OPEN tasks:\n%s", openOut)
+	}
+	allOut := capture([]string{"list", "--status", "*"})
+	if !strings.Contains(allOut, openID) || !strings.Contains(allOut, customID) || !strings.Contains(allOut, closedID) {
+		t.Errorf("--status * should include all tasks:\n%s", allOut)
+	}
+
+	statsOut := capture([]string{"stats"})
+	for _, want := range []string{
+		"Total tasks:  3",
+		"Open:         1",
+		"Closed:       1",
+		"Other:        1",
+		"Overdue:      0",
+	} {
+		if !strings.Contains(statsOut, want) {
+			t.Errorf("stats missing %q, got:\n%s", want, statsOut)
+		}
+	}
+}
