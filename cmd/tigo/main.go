@@ -89,8 +89,14 @@ func main() {
 	}
 
 	rootPath := flag.Arg(0)
+	usingGlobalStore := false
 	if rootPath == "" {
-		rootPath = db.ResolveRoot()
+		if localRoot, ok := db.FindLocalRoot(); ok {
+			rootPath = localRoot
+		} else {
+			rootPath = db.ResolveRoot()
+			usingGlobalStore = true
+		}
 	}
 	cfg, err := config.LoadConfig(rootPath)
 	if err != nil {
@@ -99,13 +105,10 @@ func main() {
 		ui.StartupConfigError(err)
 	}
 
-	err = db.Init(rootPath)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "Error initializing database: %v\n", err)
-		os.Exit(1)
-	}
-
 	if cliMode {
+		if usingGlobalStore {
+			fmt.Fprintf(os.Stderr, "Warning: no .tigo directory found; using global store at %s\n", rootPath)
+		}
 		if len(cliArgs) == 0 {
 			cli.Run(rootPath, cfg, []string{"help"})
 			return
@@ -115,6 +118,15 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+
+	if usingGlobalStore {
+		fmt.Fprintf(os.Stderr, "Warning: no .tigo directory found; using global store at %s\n", rootPath)
+	}
+	err = db.Init(rootPath)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error initializing database: %v\n", err)
+		os.Exit(1)
 	}
 
 	err = ui.Run(rootPath, cfg)

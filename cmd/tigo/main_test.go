@@ -119,3 +119,112 @@ func TestCLIConcurrentCreate(t *testing.T) {
 		t.Errorf("got %d task dirs, want %d", count, n)
 	}
 }
+
+// runTigoWithHome runs tigo with an isolated home directory.
+func runTigoWithHome(t *testing.T, bin, dir, home string, args ...string) (string, string, int) {
+	t.Helper()
+	cmd := exec.Command(bin, args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(),
+		"HOME="+home,
+		"USERPROFILE="+home,
+		"XDG_CONFIG_HOME="+filepath.Join(home, ".config"),
+		"APPDATA="+filepath.Join(home, "AppData", "Roaming"),
+	)
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	code := 0
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			code = exitErr.ExitCode()
+		} else {
+			t.Fatalf("run tigo: %v", err)
+		}
+	}
+	return stdout.String(), stderr.String(), code
+}
+
+func TestCLIReadOnlyDoesNotCreateStore(t *testing.T) {
+	bin := buildTestBinary(t)
+	home := t.TempDir()
+	work := t.TempDir()
+
+	stdout, stderr, code := runTigoWithHome(t, bin, work, home, "-c", "list")
+	if code != 0 {
+		t.Fatalf("list exit code = %d; stderr: %s", code, stderr)
+	}
+	if !strings.Contains(stdout, "No tasks found.") {
+		t.Errorf("unexpected stdout: %q", stdout)
+	}
+	store := filepath.Join(home, ".local", "share", "tigo")
+	if _, err := os.Stat(store); !os.IsNotExist(err) {
+		t.Errorf("read-only list created global store at %s", store)
+	}
+}
+
+func TestCLICreateFromSubdirectoryUsesRepoStore(t *testing.T) {
+	bin := buildTestBinary(t)
+	home := t.TempDir()
+	repo := t.TempDir()
+	repoStore := filepath.Join(repo, ".tigo")
+	sub := filepath.Join(repo, "sub")
+	if err := os.MkdirAll(repoStore, 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.MkdirAll(sub, 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+
+	_, stderr, code := runTigoWithHome(t, bin, sub, home, "-c", "create", "From subdir")
+	if code != 0 {
+		t.Fatalf("create exit code = %d; stderr: %s", code, stderr)
+	}
+	entries, err := os.ReadDir(repoStore)
+	if err != nil {
+		t.Fatalf("ReadDir repoStore: %v", err)
+	}
+	found := false
+	for _, e := range entries {
+		if e.IsDir() {
+			if _, err := os.Stat(filepath.Join(repoStore, e.Name(), "TASK.md")); err == nil {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Errorf("task was not created in repo .tigo store")
+	}
+	globalStore := filepath.Join(home, ".local", "share", "tigo")
+	if _, err := os.Stat(globalStore); !os.IsNotExist(err) {
+		t.Errorf("task creation used global store instead of repo store")
+	}
+}
+
+func TestCLIMutatingCommandCreatesStore(t *testing.T) {
+	bin := buildTestBinary(t)
+	home := t.TempDir()
+	work := t.TempDir()
+
+	_, stderr, code := runTigoWithHome(t, bin, work, home, "-c", "create", "Global task")
+	if code != 0 {
+		t.Fatalf("create exit code = %d; stderr: %s", code, stderr)
+	}
+	store := filepath.Join(home, ".local", "share", "tigo")
+	entries, err := os.ReadDir(store)
+	if err != nil {
+		t.Fatalf("global store was not created: %v", err)
+	}
+	found := false
+	for _, e := range entries {
+		if e.IsDir() {
+			if _, err := os.Stat(filepath.Join(store, e.Name(), "TASK.md")); err == nil {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Errorf("task was not created in global store")
+	}
+}

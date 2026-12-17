@@ -84,6 +84,9 @@ func PrintHelp() {
 func loadAllTasks(root string) ([]*task.Task, error) {
 	ids, err := db.DiscoverTasks(root)
 	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
 		return nil, err
 	}
 	var tasks []*task.Task
@@ -337,6 +340,9 @@ func cmdCreate(root string, cfg *config.TigoConfig, args []string) error {
 		}
 	}
 
+	if err := db.Init(root); err != nil {
+		return err
+	}
 	id, err := db.CreateNewTask(root, title, priority, tags, dueDate, description)
 	if err != nil {
 		return err

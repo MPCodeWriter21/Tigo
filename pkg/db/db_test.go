@@ -676,3 +676,24 @@ func TestCreateNewTask_CleansUpOnSerializeFailure(t *testing.T) {
 		t.Errorf("failed create left %d entries behind", len(entries))
 	}
 }
+
+func TestResolveRoot_WalksUpFromSubdirectory(t *testing.T) {
+	base := t.TempDir()
+	repo := filepath.Join(base, "repo")
+	sub := filepath.Join(repo, "a", "b")
+	if err := os.MkdirAll(filepath.Join(repo, ".tigo"), 0755); err != nil {
+		t.Fatalf("MkdirAll .tigo: %v", err)
+	}
+	if err := os.MkdirAll(sub, 0755); err != nil {
+		t.Fatalf("MkdirAll sub: %v", err)
+	}
+	origCwd, _ := os.Getwd()
+	defer os.Chdir(origCwd)
+	if err := os.Chdir(sub); err != nil {
+		t.Fatalf("Chdir: %v", err)
+	}
+	want := filepath.Join(repo, ".tigo")
+	if got := ResolveRoot(); got != want {
+		t.Errorf("ResolveRoot() = %q, want %q", got, want)
+	}
+}

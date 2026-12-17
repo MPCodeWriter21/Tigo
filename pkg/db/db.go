@@ -29,20 +29,39 @@ func ResolveDefaultRoot() (string, error) {
 	return filepath.Join(homeDir, ".local", "share", "tigo"), nil
 }
 
-// ResolveRoot figures out the task root directory.
-// Checks if `./.tigo` exists. If not, uses `$HOME/.local/share/tigo`.
-func ResolveRoot() string {
+// FindLocalRoot walks up from the current directory looking for a `.tigo`
+// directory and returns its path when found.
+func FindLocalRoot() (string, bool) {
 	cwd, err := os.Getwd()
-	if err == nil {
-		localTigo := filepath.Join(cwd, ".tigo")
+	if err != nil {
+		return "", false
+	}
+	dir := cwd
+	for {
+		localTigo := filepath.Join(dir, ".tigo")
 		if info, err := os.Stat(localTigo); err == nil && info.IsDir() {
-			return localTigo
+			return localTigo, true
 		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "", false
+		}
+		dir = parent
+	}
+}
+
+// ResolveRoot figures out the task root directory.
+// Walks up from the current directory looking for `.tigo`. If none is found,
+// uses `$HOME/.local/share/tigo`.
+func ResolveRoot() string {
+	if localRoot, ok := FindLocalRoot(); ok {
+		return localRoot
 	}
 
 	defaultRoot, err := ResolveDefaultRoot()
 	if err != nil {
 		// Fallback if no home dir
+		cwd, _ := os.Getwd()
 		return filepath.Join(cwd, ".tigo")
 	}
 

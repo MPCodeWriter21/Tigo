@@ -1027,3 +1027,26 @@ func TestCmdCloseOpen_CustomStatus(t *testing.T) {
 		t.Errorf("status after open = %q, want OPEN", got.Status)
 	}
 }
+
+// TestReadOnlyCommandsOnMissingRoot checks read-only commands do not create root.
+func TestReadOnlyCommandsOnMissingRoot(t *testing.T) {
+	root := filepath.Join(t.TempDir(), ".tigo")
+	cfg := config.DefaultConfig()
+
+	cmdList := Run(root, cfg, []string{"list"})
+	if cmdList != nil {
+		t.Fatalf("list on missing root failed: %v", cmdList)
+	}
+	for _, cmd := range []string{"stats", "tags", "next", "overdue", "search"} {
+		args := []string{cmd}
+		if cmd == "search" {
+			args = append(args, "query")
+		}
+		if err := Run(root, cfg, args); err != nil {
+			t.Errorf("%v on missing root failed: %v", args, err)
+		}
+	}
+	if _, err := os.Stat(root); !os.IsNotExist(err) {
+		t.Errorf("read-only commands created task root %s", root)
+	}
+}
