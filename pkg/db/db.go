@@ -70,31 +70,50 @@ func GenerateID() string {
 	return time.Now().UTC().Format("20060102-150405")
 }
 
+// nextTaskID returns the next available task ID at or after the current time.
+// It never returns an ID that already exists as a directory in root.
+func nextTaskID(root string) (string, error) {
+	candidate := GenerateID()
+	entries, err := os.ReadDir(root)
+	if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !IsValidTaskID(name) || name < candidate {
+			continue
+		}
+		t, err := time.Parse("20060102-150405", name)
+		if err != nil {
+			continue
+		}
+		candidate = t.Add(time.Second).UTC().Format("20060102-150405")
+	}
+	return candidate, nil
+}
+
 // CreateNewTask creates a directory and boilerplate TASK.md for a new task.
 // Returns the generated task ID.
 func CreateNewTask(root, title string, priority int, tags []string, dueDate string, description string) (string, error) {
-	maxRetries := 50
-	for {
-		id := GenerateID()
-		taskDir := filepath.Join(root, id)
-
-		// check collision
-		if _, err := os.Stat(taskDir); err == nil {
-			time.Sleep(100 * time.Millisecond)
-			maxRetries--
-			if maxRetries <= 0 {
-				return "", fmt.Errorf("failed to generate unique task ID after multiple attempts")
-			}
-			continue
-		}
-
-		err := os.MkdirAll(taskDir, 0755)
+	const maxRetries = 1000
+	for attempt := 0; attempt < maxRetries; attempt++ {
+		id, err := nextTaskID(root)
 		if err != nil {
+			return "", err
+		}
+		taskDir := filepath.Join(root, id)
+		// os.Mkdir is atomic: it fails if another process reserved this ID.
+		if err := os.Mkdir(taskDir, 0755); err != nil {
+			if os.IsExist(err) {
+				continue
+			}
 			return "", err
 		}
 
 		taskMDPath := filepath.Join(taskDir, "TASK.md")
-
 		if err := task.Serialize(&task.Task{
 			ID:          id,
 			Title:       title,
@@ -104,12 +123,14 @@ func CreateNewTask(root, title string, priority int, tags []string, dueDate stri
 			DueDate:     dueDate,
 			Description: description,
 		}, taskMDPath); err != nil {
+			os.RemoveAll(taskDir)
 			return "", err
 		}
 
 		logs.Append(logs.LevelInfo, "\x1b[32mCreated\x1b[39m task \x1b[34m%s\x1b[39m: %s", id, title)
 		return id, nil
 	}
+	return "", fmt.Errorf("failed to generate unique task ID after multiple attempts")
 }
 
 // DiscoverTasks scans the root directory for all folders formatted as an ID.

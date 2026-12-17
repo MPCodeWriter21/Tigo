@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -74,5 +76,46 @@ func TestCLIExitCodes(t *testing.T) {
 				t.Errorf("stderr should contain error text, got: %q", stderr)
 			}
 		})
+	}
+}
+
+func TestCLIConcurrentCreate(t *testing.T) {
+	bin := buildTestBinary(t)
+	root := filepath.Join(t.TempDir(), ".tigo")
+
+	const n = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			cmd := exec.Command(bin, root, "-c", "create", fmt.Sprintf("Concurrent %d", i))
+			cmd.Dir = t.TempDir()
+			if out, err := cmd.CombinedOutput(); err != nil {
+				errs <- fmt.Errorf("create %d: %v: %s", i, err, out)
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	count := 0
+	for _, e := range entries {
+		if e.IsDir() {
+			if _, err := os.Stat(filepath.Join(root, e.Name(), "TASK.md")); err == nil {
+				count++
+			}
+		}
+	}
+	if count != n {
+		t.Errorf("got %d task dirs, want %d", count, n)
 	}
 }

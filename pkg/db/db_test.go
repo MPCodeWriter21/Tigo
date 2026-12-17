@@ -1,6 +1,7 @@
 package db
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -555,5 +556,91 @@ func TestDeleteTask_InvalidID(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(victim, "keep.txt")); err != nil {
 		t.Errorf("victim should remain: %v", err)
+	}
+}
+
+func TestCreateNewTask_ConcurrentUnique(t *testing.T) {
+	tempDir := t.TempDir()
+	root := filepath.Join(tempDir, ".tigo")
+	Init(root)
+
+	const n = 24
+	ids := make(chan string, n)
+	errs := make(chan error, n)
+	for i := 0; i < n; i++ {
+		go func(i int) {
+			id, err := CreateNewTask(root, fmt.Sprintf("Task %d", i), 50, nil, "", "")
+			if err != nil {
+				errs <- err
+				return
+			}
+			ids <- id
+		}(i)
+	}
+
+	seen := make(map[string]bool, n)
+	for i := 0; i < n; i++ {
+		select {
+		case err := <-errs:
+			t.Fatalf("CreateNewTask: %v", err)
+		case id := <-ids:
+			if seen[id] {
+				t.Fatalf("duplicate task ID %q", id)
+			}
+			seen[id] = true
+		}
+	}
+
+	dirs, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(dirs) != n {
+		t.Errorf("got %d task directories, want %d", len(dirs), n)
+	}
+	for id := range seen {
+		if _, err := task.Parse(id, filepath.Join(root, id, "TASK.md")); err != nil {
+			t.Errorf("task %s missing or invalid: %v", id, err)
+		}
+	}
+}
+
+func TestCreateNewTask_CollisionAdvancesID(t *testing.T) {
+	tempDir := t.TempDir()
+	root := filepath.Join(tempDir, ".tigo")
+	Init(root)
+
+	// Reserve the current timestamp ID so the next create must advance past it.
+	reserved := GenerateID()
+	if err := os.Mkdir(filepath.Join(root, reserved), 0755); err != nil {
+		t.Fatalf("Mkdir reserved: %v", err)
+	}
+
+	id, err := CreateNewTask(root, "After collision", 50, nil, "", "")
+	if err != nil {
+		t.Fatalf("CreateNewTask: %v", err)
+	}
+	if id == reserved {
+		t.Fatalf("CreateNewTask reused reserved ID %q", id)
+	}
+	if _, err := os.Stat(filepath.Join(root, id, "TASK.md")); err != nil {
+		t.Errorf("new task not created: %v", err)
+	}
+}
+
+func TestCreateNewTask_CleansUpOnSerializeFailure(t *testing.T) {
+	tempDir := t.TempDir()
+	root := filepath.Join(tempDir, ".tigo")
+	Init(root)
+
+	if _, err := CreateNewTask(root, "", 50, nil, "", ""); err == nil {
+		t.Fatal("expected error for empty title")
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("failed create left %d entries behind", len(entries))
 	}
 }
