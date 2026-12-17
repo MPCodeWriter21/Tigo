@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/MPCodeWriter21/Tigo/internal/keymap"
 )
 
 // UIConfig contains display and input settings for the TUI.
@@ -16,14 +18,15 @@ type UIConfig struct {
 }
 
 type TigoConfig struct {
-	DefaultPriority int      `yaml:"default_priority"`  // 50
-	SortBy          string   `yaml:"sort_by"`           // id, priority, due-date, title
-	ShowClosed      bool     `yaml:"show_closed"`       // true or false
-	FrameStyle      string   `yaml:"frame_style"`       // round, double, single
-	DueColorEnabled bool     `yaml:"due_color_enabled"` // true or false (default true)
-	TagSortOrder    string   `yaml:"tag_sort_order"`    // none, alphabetical, reverse-alphabetical, length, reverse-length
-	Theme           string   `yaml:"theme"`             // built-in or custom theme name
-	UI              UIConfig `yaml:"ui"`
+	DefaultPriority int                            `yaml:"default_priority"`  // 50
+	SortBy          string                         `yaml:"sort_by"`           // id, priority, due-date, title
+	ShowClosed      bool                           `yaml:"show_closed"`       // true or false
+	FrameStyle      string                         `yaml:"frame_style"`       // round, double, single
+	DueColorEnabled bool                           `yaml:"due_color_enabled"` // true or false (default true)
+	TagSortOrder    string                         `yaml:"tag_sort_order"`    // none, alphabetical, reverse-alphabetical, length, reverse-length
+	Theme           string                         `yaml:"theme"`             // built-in or custom theme name
+	UI              UIConfig                       `yaml:"ui"`
+	Keys            map[string]map[string][]string `yaml:"keys,omitempty"` // per-view keybinding overrides
 }
 
 // DefaultConfig returns a TigoConfig struct with default values for the Tigo application.
@@ -48,6 +51,16 @@ func (cfg *TigoConfig) Clone() *TigoConfig {
 		return DefaultConfig()
 	}
 	copy := *cfg
+	if cfg.Keys != nil {
+		copy.Keys = make(map[string]map[string][]string, len(cfg.Keys))
+		for view, actions := range cfg.Keys {
+			actionCopy := make(map[string][]string, len(actions))
+			for action, keys := range actions {
+				actionCopy[action] = append([]string(nil), keys...)
+			}
+			copy.Keys[view] = actionCopy
+		}
+	}
 	return &copy
 }
 
@@ -67,6 +80,9 @@ func (cfg *TigoConfig) Validate() error {
 	}
 	if cfg.Theme == "" {
 		return errors.New("theme must not be empty")
+	}
+	if _, err := keymap.Build(cfg.Keys); err != nil {
+		return err
 	}
 	return nil
 }
@@ -93,18 +109,24 @@ func UserConfigPath() (string, error) {
 // LoadConfigFromPath loads the Tigo configuration from a YAML file to the provided TigoConfig struct.
 // It returns an error if the file cannot be read or if the values are invalid.
 func LoadConfigFromPath(configPath string, cfg *TigoConfig) error {
+	if cfg == nil {
+		return errors.New("nil config destination")
+	}
 	data, err := os.ReadFile(configPath)
 	if err != nil {
 		return err
 	}
 
-	// Unmarshal *onto* the default config so missing fields stay default
-	if err := yaml.Unmarshal(data, cfg); err != nil {
+	// Unmarshal onto a copy so a failed validation does not leave cfg partially updated.
+	next := cfg.Clone()
+	if err := yaml.Unmarshal(data, next); err != nil {
 		return fmt.Errorf("parse config: %w", err)
 	}
-
-	// Make sure the values are valid
-	return cfg.Validate()
+	if err := next.Validate(); err != nil {
+		return err
+	}
+	*cfg = *next
+	return nil
 }
 
 // LoadConfig loads the Tigo configuration from the default config path and returns a TigoConfig struct.

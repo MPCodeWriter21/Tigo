@@ -2,207 +2,444 @@ package ui
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/awesome-gocui/gocui"
 
+	"github.com/MPCodeWriter21/Tigo/internal/config"
+	"github.com/MPCodeWriter21/Tigo/internal/keymap"
 	"github.com/MPCodeWriter21/Tigo/pkg/logs"
 	"github.com/MPCodeWriter21/Tigo/pkg/utils"
 )
 
-type keybinding struct {
-	views       []string                            // empty string means global
-	keys        []any                               // gocui.Key or rune
-	mod         gocui.Modifier                      // Modifier keys like Shift, Alt, etc. Use gocui.ModNone for no modifier.
-	handler     func(*gocui.Gui, *gocui.View) error // A function that gets called when the keybinding is triggered.
-	description string                              // A short description of the keybinding, used in the help view
-	bind        bool                                // Whether the keybinding should be registered by initKeybindings. This allows for keybindings that are added to temporary views to be included in the help view
+type keyHandler func(*gocui.Gui, *gocui.View) error
+
+// keyHandlers maps each configurable screen and action to its implementation.
+// Descriptions and default keys live in internal/keymap. It is populated in
+// init to avoid an initialization cycle through reloadConfig.
+var keyHandlers map[string]map[string]keyHandler
+
+func init() {
+	keyHandlers = map[string]map[string]keyHandler{
+		"global": {
+			"help": promptHelpKeybindings,
+			"quit": quit,
+		},
+		"tasks": {
+			"toggle_status":      toggleTaskStatus,
+			"move_down":          tasksDown,
+			"move_up":            tasksUp,
+			"new_task":           promptCreateTask,
+			"delete_task":        promptDeleteTask,
+			"undo_delete":        undoDelete,
+			"edit_task":          promptEditTask,
+			"show_blame":         showTaskBlame,
+			"sort":               promptSort,
+			"first_task":         func(g *gocui.Gui, v *gocui.View) error { setSelectedTask(0); return updateViews(g) },
+			"last_task":          func(g *gocui.Gui, v *gocui.View) error { setSelectedTask(len(tasks) - 1); return updateViews(g) },
+			"copy_task":          copyLine,
+			"toggle_show_closed": toggleShowClosed,
+			"reload_tasks": func(g *gocui.Gui, v *gocui.View) error {
+				logs.Append(logs.LevelInfo, "Reloading tasks from disk...")
+				return reloadTasks(g, v)
+			},
+			"clear_search":    clearSearchQuery,
+			"commit":          promptCommit,
+			"git_fetch":       gitFetch,
+			"git_pull":        gitPull,
+			"git_push":        gitPush,
+			"history_back":    goBackInHistory,
+			"history_forward": goForwardInHistory,
+			"switch_branch":   promptSwitchBranch,
+			"search":          promptSearch,
+			"settings":        promptSettings,
+			"open_task_dir":   openSelectedTaskDirectory,
+			"open_task_file":  openSelectedTaskFile,
+			"show_tigo_dir":   showCurrentTigoDirectory,
+			"focus_logs":      func(g *gocui.Gui, v *gocui.View) error { _, err := g.SetCurrentView("logs"); return err },
+			"open_config":     openConfigFile,
+			"reload_config":   reloadConfig,
+			"focus_details":   showDetails,
+		},
+		"details": {
+			"follow_detail":   followDetail,
+			"move_down":       cursorDown,
+			"move_up":         cursorUp,
+			"move_left":       detailsLeft,
+			"move_right":      detailsRight,
+			"undo_delete":     undoDelete,
+			"edit_task":       promptEditTask,
+			"show_line_blame": showLineBlame,
+			"first_line":      func(g *gocui.Gui, v *gocui.View) error { return v.SetCursor(0, 0) },
+			"last_line": func(g *gocui.Gui, v *gocui.View) error {
+				h := v.LinesHeight()
+				return v.SetCursor(1, h-2)
+			},
+			"copy_detail":     copyDetail,
+			"copy_line":       copyLine,
+			"commit":          promptCommit,
+			"git_fetch":       gitFetch,
+			"git_pull":        gitPull,
+			"git_push":        gitPush,
+			"history_back":    goBackInHistory,
+			"history_forward": goForwardInHistory,
+			"switch_branch":   promptSwitchBranch,
+			"search":          promptSearch,
+			"settings":        promptSettings,
+			"open_task_dir":   openSelectedTaskDirectory,
+			"open_task_file":  openSelectedTaskFile,
+			"show_tigo_dir":   showCurrentTigoDirectory,
+			"focus_logs":      func(g *gocui.Gui, v *gocui.View) error { _, err := g.SetCurrentView("logs"); return err },
+			"open_config":     openConfigFile,
+			"reload_config":   reloadConfig,
+			"focus_tasks":     setCurrentViewCallback("tasks"),
+		},
+		"logs": {
+			"focus_tasks":   setCurrentViewCallback("tasks"),
+			"focus_details": setCurrentViewCallback("details"),
+			"scroll_down":   cursorDown,
+			"scroll_up":     cursorUp,
+			"scroll_top":    func(g *gocui.Gui, v *gocui.View) error { return v.SetCursor(0, 0) },
+			"scroll_bottom": func(g *gocui.Gui, v *gocui.View) error {
+				h := v.LinesHeight()
+				return v.SetCursor(1, h-2)
+			},
+			"clear_logs": func(g *gocui.Gui, v *gocui.View) error {
+				logs.Clear()
+				return nil
+			},
+			"commit":        promptCommit,
+			"git_fetch":     gitFetch,
+			"git_pull":      gitPull,
+			"git_push":      gitPush,
+			"switch_branch": promptSwitchBranch,
+			"settings":      promptSettings,
+			"open_config":   openConfigFile,
+			"reload_config": reloadConfig,
+		},
+		"help": {
+			"scroll_down": cursorDown,
+			"scroll_up":   cursorUp,
+		},
+		"deleteDialog": {
+			"confirm_delete": submitDeleteTask,
+			"cancel_delete":  deleteViewDefault,
+		},
+		"sort": {
+			"sort_by_id":       func(g *gocui.Gui, v *gocui.View) error { v.SetCursor(0, 0); return submitSort(g, v) },
+			"sort_by_priority": func(g *gocui.Gui, v *gocui.View) error { v.SetCursor(0, 1); return submitSort(g, v) },
+			"sort_by_due":      func(g *gocui.Gui, v *gocui.View) error { v.SetCursor(0, 2); return submitSort(g, v) },
+			"sort_by_title":    func(g *gocui.Gui, v *gocui.View) error { v.SetCursor(0, 3); return submitSort(g, v) },
+			"move_down":        cursorDown,
+			"move_up":          cursorUp,
+			"apply_sort":       submitSort,
+			"close_sort":       deleteViewDefault,
+		},
+		"search": {
+			"close_search":    searchClose,
+			"submit_search":   submitSearch,
+			"previous_search": searchCursorUp,
+		},
+		"commitSubject": {
+			"submit_commit":     submitCommit,
+			"focus_commit_body": setCurrentViewCallback("commitBody"),
+			"close_commit":      closeCommitDialog,
+		},
+		"commitBody": {
+			"submit_commit": submitCommit,
+			"focus_files":   setCurrentViewCallbackCursor("commitFiles", false),
+			"close_commit":  closeCommitDialog,
+		},
+		"commitFiles": {
+			"submit_commit": submitCommit,
+			"toggle_file":   toggleCommitFile,
+			"focus_subject": setCurrentViewCallbackCursor("commitSubject", true),
+			"scroll_down":   cursorDown,
+			"scroll_up":     cursorUp,
+			"scroll_top":    func(g *gocui.Gui, v *gocui.View) error { return v.SetCursor(0, 0) },
+			"scroll_bottom": func(g *gocui.Gui, v *gocui.View) error { h := v.LinesHeight(); return v.SetCursor(1, h-2) },
+			"close_commit":  closeCommitDialog,
+		},
+		"branches": {
+			"switch_branch":  submitSwitchBranch,
+			"close_branches": deleteViewDefault,
+			"move_down":      branchesDown,
+			"move_up":        branchesUp,
+			"first_branch": func(g *gocui.Gui, v *gocui.View) error {
+				selectedBranch = 0
+				renderBranches(v)
+				v.SetOrigin(0, 0)
+				return v.SetCursor(0, 0)
+			},
+			"last_branch": func(g *gocui.Gui, v *gocui.View) error {
+				selectedBranch = len(branches) - 1
+				renderBranches(v)
+				_, h := v.Size()
+				v.SetOrigin(0, max(0, selectedBranch-h+1))
+				return v.SetCursor(0, min(selectedBranch, h-1))
+			},
+		},
+	}
 }
 
-// NOTE: The order of the keybindings in this slice determines the order they are displayed in the help view
-var bindings []keybinding = []keybinding{
-	{[]string{"details"}, []any{gocui.KeySpace}, gocui.ModNone, followDetail, "Follow the selected detail", true},
-	{[]string{"details"}, []any{gocui.KeyArrowDown, 'j'}, gocui.ModNone, cursorDown, "Move down", true},
-	{[]string{"details"}, []any{gocui.KeyArrowUp, 'k'}, gocui.ModNone, cursorUp, "Move up", true},
-	{[]string{"details"}, []any{gocui.KeyArrowLeft, 'h'}, gocui.ModNone, detailsLeft, "Move left", true},
-	{[]string{"details"}, []any{gocui.KeyArrowRight, 'l'}, gocui.ModNone, detailsRight, "Move right", true},
-	{[]string{"tasks"}, []any{gocui.KeySpace}, gocui.ModNone, toggleTaskStatus, "Toggle the status of the selected task", true},
-	{[]string{"tasks"}, []any{gocui.KeyArrowDown, 'j'}, gocui.ModNone, tasksDown, "Move down", true},
-	{[]string{"tasks"}, []any{gocui.KeyArrowUp, 'k'}, gocui.ModNone, tasksUp, "Move up", true},
-	{[]string{"tasks"}, []any{'a', 'n'}, gocui.ModNone, promptCreateTask, "Create a new task", true},
-	{[]string{"tasks"}, []any{'d'}, gocui.ModNone, promptDeleteTask, "Move the selected task to trash", true},
-	{[]string{"tasks", "details"}, []any{'u'}, gocui.ModNone, undoDelete, "Restore the last deleted task from trash", true},
-	{[]string{"tasks", "details"}, []any{'e'}, gocui.ModNone, promptEditTask, "Edit the selected task", true},
-	{[]string{"tasks"}, []any{'b'}, gocui.ModNone, showTaskBlame, "Show blame summary", true},
-	{[]string{"details"}, []any{'b'}, gocui.ModNone, showLineBlame, "Show blame for the current line", true},
-	{[]string{"tasks"}, []any{'s'}, gocui.ModNone, promptSort, "Sort tasks", true},
-	{[]string{"tasks"}, []any{'g'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { setSelectedTask(0); return updateViews(g) }, "Move to the top", true},
-	{[]string{"tasks"}, []any{'G'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { setSelectedTask(len(tasks) - 1); return updateViews(g) }, "Move to the bottom", true},
-	{[]string{"tasks"}, []any{'y'}, gocui.ModNone, copyLine, "Copy the selected task to the clipboard", true},
-	{[]string{"details"}, []any{'g'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { return v.SetCursor(0, 0) }, "Move to the top", true},
-	{[]string{"details"}, []any{'G'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { h := v.LinesHeight(); return v.SetCursor(1, h-2) }, "Move to the bottom", true},
-	{[]string{"details"}, []any{'y'}, gocui.ModNone, copyDetail, "Copy the selected detail to the clipboard", true},
-	{[]string{"details"}, []any{'Y'}, gocui.ModNone, copyLine, "Copy the selected line to the clipboard", true},
-	{[]string{"tasks"}, []any{'H'}, gocui.ModNone, toggleShowClosed, "Toggle showing closed tasks", true},
-	{[]string{"tasks"}, []any{'r'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error {
-		logs.Append(logs.LevelInfo, "Reloading tasks from disk...")
-		return reloadTasks(g, v)
-	}, "Reload tasks from disk", true},
-	{[]string{"tasks"}, []any{gocui.KeyEsc}, gocui.ModNone, clearSearchQuery, "Clear the search query", true},
-	{[]string{"tasks", "details", "logs"}, []any{'c'}, gocui.ModNone, promptCommit, "Commit changes", true},
-	{[]string{"tasks", "details", "logs"}, []any{'f'}, gocui.ModNone, gitFetch, "Fetch from remote", true},
-	{[]string{"tasks", "details", "logs"}, []any{'p'}, gocui.ModNone, gitPull, "Pull commits from remote", true},
-	{[]string{"tasks", "details", "logs"}, []any{'P'}, gocui.ModNone, gitPush, "Push commits to remote", true},
-	{[]string{"tasks", "details"}, []any{'['}, gocui.ModNone, goBackInHistory, "Go back in task history", true},
-	{[]string{"tasks", "details"}, []any{']'}, gocui.ModNone, goForwardInHistory, "Go forward in task history", true},
-	{[]string{"tasks", "details", "logs"}, []any{'B'}, gocui.ModNone, promptSwitchBranch, "Switch git branch", true},
-	{[]string{"tasks", "details"}, []any{'/'}, gocui.ModNone, promptSearch, "Search tasks", true},
-	{[]string{"tasks", "details", "logs"}, []any{'S'}, gocui.ModNone, promptSettings, "Open settings", true},
-	{[]string{"tasks", "details"}, []any{'o'}, gocui.ModNone, openSelectedTaskDirectory, "Open the directory of the selected task", true},
-	{[]string{"tasks", "details"}, []any{'O'}, gocui.ModNone, openSelectedTaskFile, "Open the selected task in the default editor", true},
-	{[]string{"tasks", "details"}, []any{'`'}, gocui.ModNone, showCurrentTigoDirectory, "Show the current Tigo directory", true},
-	{[]string{"tasks", "details"}, []any{'L'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { _, err := g.SetCurrentView("logs"); return err }, "Focus the logs view", true},
-	{[]string{"tasks", "details", "logs"}, []any{'c'}, gocui.ModAlt, openConfigFile, "Open local config", true},
-	{[]string{"tasks", "details", "logs"}, []any{'r'}, gocui.ModAlt, reloadConfig, "Reload tigo config", true},
-	{[]string{"tasks"}, []any{gocui.KeyTab, gocui.KeyEnter, 'l'}, gocui.ModNone, showDetails, "Focus the details view", true},
-	{[]string{"details"}, []any{gocui.KeyTab, gocui.KeyEsc}, gocui.ModNone, setCurrentViewCallback("tasks"), "Focus the tasks view", true},
-
-	{[]string{"logs"}, []any{gocui.KeyTab, gocui.KeyEsc}, gocui.ModNone, setCurrentViewCallback("tasks"), "Focus the tasks view", true},
-	{[]string{"logs"}, []any{'h', gocui.KeyArrowLeft}, gocui.ModNone, setCurrentViewCallback("details"), "Focus the details view", true},
-	{[]string{"logs", "help"}, []any{gocui.KeyArrowDown, 'j'}, gocui.ModNone, cursorDown, "Scroll down", true},
-	{[]string{"logs", "help"}, []any{gocui.KeyArrowUp, 'k'}, gocui.ModNone, cursorUp, "Scroll up", true},
-	{[]string{"logs"}, []any{'g'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { return v.SetCursor(0, 0) }, "Scroll to the top", true},
-	{[]string{"logs"}, []any{'G'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { h := v.LinesHeight(); return v.SetCursor(1, h-2) }, "Scroll to the bottom", true},
-	{[]string{"logs"}, []any{gocui.KeyCtrlL}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { logs.Clear(); return nil }, "Clear all log entries", true},
-
-	{[]string{"deleteDialog"}, []any{gocui.KeyEnter}, gocui.ModNone, submitDeleteTask, "Confirm deleting the selected task", true},
-	{[]string{"deleteDialog"}, []any{gocui.KeyEsc}, gocui.ModNone, deleteViewDefault, "Cancel deleting the selected task", true},
-
-	{[]string{"sort"}, []any{'1'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { v.SetCursor(0, 0); return submitSort(g, v) }, "Sort by task ID", true},
-	{[]string{"sort"}, []any{'2'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { v.SetCursor(0, 1); return submitSort(g, v) }, "Sort by priority", true},
-	{[]string{"sort"}, []any{'3'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { v.SetCursor(0, 2); return submitSort(g, v) }, "Sort by due-date", true},
-	{[]string{"sort"}, []any{'4'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { v.SetCursor(0, 3); return submitSort(g, v) }, "Sort by title", true},
-	{[]string{"sort"}, []any{'j', gocui.KeyArrowDown}, gocui.ModNone, cursorDown, "Select next sort option", true},
-	{[]string{"sort"}, []any{'k', gocui.KeyArrowUp}, gocui.ModNone, cursorUp, "Select previous sort option", true},
-	{[]string{"sort"}, []any{gocui.KeyEnter}, gocui.ModNone, submitSort, "Apply the selected sort option", true},
-	{[]string{"sort"}, []any{gocui.KeyEsc}, gocui.ModNone, deleteViewDefault, "Close the sort menu", true},
-
-	{[]string{"search"}, []any{gocui.KeyEsc}, gocui.ModNone, searchClose, "Close the search prompt", true},
-	{[]string{"search"}, []any{gocui.KeyEnter}, gocui.ModNone, submitSearch, "Submit the search query", true},
-	{[]string{"search"}, []any{gocui.KeyArrowUp}, gocui.ModNone, searchCursorUp, "Fill the search view with the previous search query", true},
-
-	{[]string{"commitSubject"}, []any{gocui.KeyEnter}, gocui.ModNone, submitCommit, "Submit the commit message", true},
-	{[]string{"commitBody"}, []any{gocui.KeyEnter}, gocui.ModShift, submitCommit, "Submit the commit message", true},
-	{[]string{"commitFiles"}, []any{gocui.KeyEnter}, gocui.ModNone, submitCommit, "Submit the commit message", true},
-	{[]string{"commitFiles"}, []any{gocui.KeySpace}, gocui.ModNone, toggleCommitFile, "Toggle file selection", true},
-	{[]string{"commitSubject"}, []any{gocui.KeyTab}, gocui.ModNone, setCurrentViewCallback("commitBody"), "Switch to the commit description field", true},
-	{[]string{"commitBody"}, []any{gocui.KeyTab}, gocui.ModNone, setCurrentViewCallbackCursor("commitFiles", false), "Switch to the file list", true},
-	{[]string{"commitFiles"}, []any{gocui.KeyTab}, gocui.ModNone, setCurrentViewCallbackCursor("commitSubject", true), "Switch to the commit message field", true},
-	{[]string{"commitFiles"}, []any{'j', gocui.KeyArrowDown}, gocui.ModNone, cursorDown, "Scroll down", true},
-	{[]string{"commitFiles"}, []any{'k', gocui.KeyArrowUp}, gocui.ModNone, cursorUp, "Scroll up", true},
-	{[]string{"commitFiles"}, []any{'g'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { return v.SetCursor(0, 0) }, "Scroll to the top", true},
-	{[]string{"commitFiles"}, []any{'G'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error { h := v.LinesHeight(); return v.SetCursor(1, h-2) }, "Scroll to the bottom", true},
-	{[]string{"commitSubject", "commitBody", "commitFiles"}, []any{gocui.KeyEsc}, gocui.ModNone, closeCommitDialog, "Close the commit dialog", true},
-
-	{[]string{"branches"}, []any{gocui.KeyEnter}, gocui.ModNone, submitSwitchBranch, "Switch to the selected branch", true},
-	{[]string{"branches"}, []any{gocui.KeyEsc}, gocui.ModNone, deleteViewDefault, "Close the branch switcher", true},
-	{[]string{"branches"}, []any{'j', gocui.KeyArrowDown}, gocui.ModNone, branchesDown, "Select next branch", true},
-	{[]string{"branches"}, []any{'k', gocui.KeyArrowUp}, gocui.ModNone, branchesUp, "Select previous branch", true},
-	{[]string{"branches"}, []any{'g'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error {
-		selectedBranch = 0
-		renderBranches(v)
-		v.SetOrigin(0, 0)
-		return v.SetCursor(0, 0)
-	}, "Go to first branch", true},
-	{[]string{"branches"}, []any{'G'}, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error {
-		selectedBranch = len(branches) - 1
-		renderBranches(v)
-		_, h := v.Size()
-		v.SetOrigin(0, max(0, selectedBranch-h+1))
-		return v.SetCursor(0, min(selectedBranch, h-1))
-	}, "Go to last branch", true},
-
-	{[]string{""}, []any{gocui.KeyCtrlC, 'q'}, gocui.ModNone, quit, "Quit the application", true},
+type pendingKeyBinding struct {
+	view    string
+	key     any
+	mod     gocui.Modifier
+	handler keyHandler
 }
 
-// initKeybindings sets up all the keybindings defined in the bindings slice. It also adds a global keybinding for '?' to show the help view with all keybindings.
-func initKeybindings(g *gocui.Gui) error {
-	count := 0
-	for _, binding := range bindings {
-		if len(binding.views) == 0 {
-			count++
-			continue
-		}
-		for _, view := range binding.views {
-			if view == "tasks" || view == "" {
-				count++
-				break
+var (
+	activeKeymap          = keymap.Default()
+	appliedKeymapBindings []pendingKeyBinding
+	keymapSummaryText     = "Press ? to view effective shortcuts"
+)
+
+// applyKeymap validates and builds the effective keymap, then swaps the bound
+// gocui keybindings. On any error the previous keymap stays active.
+func applyKeymap(g *gocui.Gui, conf *config.TigoConfig) error {
+	var overrides map[string]map[string][]string
+	if conf != nil {
+		overrides = conf.Keys
+	}
+	effective, err := keymap.Build(overrides)
+	if err != nil {
+		return err
+	}
+	pending, err := buildKeymapBindings(effective)
+	if err != nil {
+		return err
+	}
+
+	for _, binding := range appliedKeymapBindings {
+		_ = g.DeleteKeybinding(binding.view, binding.key, binding.mod)
+	}
+	for i, binding := range pending {
+		if err := g.SetKeybinding(binding.view, binding.key, binding.mod, binding.handler); err != nil {
+			for j := 0; j < i; j++ {
+				_ = g.DeleteKeybinding(pending[j].view, pending[j].key, pending[j].mod)
 			}
-		}
-	}
-	keymapSummaryText = fmt.Sprintf("%d task shortcuts (press ? for full list)", count)
-	for _, binding := range bindings {
-		if !binding.bind {
-			continue
-		}
-		for _, key := range binding.keys {
-			for _, view := range binding.views {
-				if err := g.SetKeybinding(view, key, binding.mod, binding.handler); err != nil {
-					return fmt.Errorf("bind %v to view %q: %w", key, view, err)
-				}
+			for _, old := range appliedKeymapBindings {
+				_ = g.SetKeybinding(old.view, old.key, old.mod, old.handler)
 			}
+			return fmt.Errorf("bind %v to view %q: %w", binding.key, binding.view, err)
 		}
 	}
-	// Add the help keybinding separately to avoid initialization cycle for bindings
-	if err := g.SetKeybinding("", '?', gocui.ModNone, promptHelpKeybindings); err != nil {
-		return fmt.Errorf("bind help key: %w", err)
-	}
-	if err := g.SetKeybinding("", '?', gocui.ModAlt, promptHelpKeybindings); err != nil {
-		return fmt.Errorf("bind alt-help key: %w", err)
-	}
+	appliedKeymapBindings = pending
+	activeKeymap = effective
+	keymapSummaryText = fmt.Sprintf("%d task shortcuts (press ? for full list)", len(effective.Bindings("tasks"))+len(effective.Bindings("global")))
 	return nil
 }
 
-// promptHelpKeybindings shows a message box with all the keybindings and their descriptions.
-// It filters the keybindings based on the current view, showing only the relevant ones.
-func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
-	var message strings.Builder
-	type keysDescription struct {
-		textLen     int // length of the keysText without ANSI escape codes, used for alignment
-		keysText    string
-		description string
-	}
-	var keyDescriptions []keysDescription
+// initKeybindings sets up all effective keybindings from the loaded config.
+func initKeybindings(g *gocui.Gui) error {
+	return applyKeymap(g, cfg)
+}
 
-	currentView := v.Name()
-	// Add the eligible keybindings for the current view to the keyDescriptions slice
-	for _, binding := range bindings {
-		var keyStrs []string
-		if len(binding.views) == 0 || slices.Contains(binding.views, currentView) || slices.Contains(binding.views, "") {
-			for _, key := range binding.keys {
-				keyStr := fmt.Sprintf("%s%s%s", "\x1b[1;33m", keyToString(key, binding.mod), "\x1b[0m")
-				keyStrs = append(keyStrs, keyStr)
+func buildKeymapBindings(effective keymap.Map) ([]pendingKeyBinding, error) {
+	var result []pendingKeyBinding
+	for _, screen := range keymap.Screens() {
+		view := screen
+		if screen == "global" {
+			view = ""
+		}
+		handlers := keyHandlers[screen]
+		if handlers == nil {
+			return nil, fmt.Errorf("keys.%s: no handlers registered", screen)
+		}
+		for _, binding := range effective.Bindings(screen) {
+			handler := handlers[binding.Action]
+			if handler == nil {
+				return nil, fmt.Errorf("keys.%s.%s: no handler registered", screen, binding.Action)
 			}
-			text := strings.Join(keyStrs, ", ")
-			keyDescriptions = append(keyDescriptions, keysDescription{
-				textLen: utils.TextLen(text), keysText: text, description: binding.description,
-			})
+			for _, keyName := range binding.Defaults {
+				key, mod, err := keyToGocui(keyName)
+				if err != nil {
+					return nil, fmt.Errorf("keys.%s.%s: %w", screen, binding.Action, err)
+				}
+				result = append(result, pendingKeyBinding{view: view, key: key, mod: mod, handler: handler})
+			}
 		}
 	}
+	return result, nil
+}
 
-	// Calculate the maximum width of the keysText column for alignment
+var namedGocuiKeys = map[string]gocui.Key{
+	"enter":     gocui.KeyEnter,
+	"esc":       gocui.KeyEsc,
+	"tab":       gocui.KeyTab,
+	"backspace": gocui.KeyBackspace,
+	"delete":    gocui.KeyDelete,
+	"insert":    gocui.KeyInsert,
+	"home":      gocui.KeyHome,
+	"end":       gocui.KeyEnd,
+	"pgup":      gocui.KeyPgup,
+	"pgdown":    gocui.KeyPgdn,
+	"up":        gocui.KeyArrowUp,
+	"down":      gocui.KeyArrowDown,
+	"left":      gocui.KeyArrowLeft,
+	"right":     gocui.KeyArrowRight,
+	"f1":        gocui.KeyF1,
+	"f2":        gocui.KeyF2,
+	"f3":        gocui.KeyF3,
+	"f4":        gocui.KeyF4,
+	"f5":        gocui.KeyF5,
+	"f6":        gocui.KeyF6,
+	"f7":        gocui.KeyF7,
+	"f8":        gocui.KeyF8,
+	"f9":        gocui.KeyF9,
+	"f10":       gocui.KeyF10,
+	"f11":       gocui.KeyF11,
+	"f12":       gocui.KeyF12,
+}
+
+// keyToGocui converts a normalized key name into a gocui key and modifier.
+func keyToGocui(name string) (any, gocui.Modifier, error) {
+	key := name
+	mod := gocui.ModNone
+	switch {
+	case strings.HasPrefix(key, "alt+"):
+		mod = gocui.ModAlt
+		key = strings.TrimPrefix(key, "alt+")
+	case strings.HasPrefix(key, "shift+"):
+		mod = gocui.ModShift
+		key = strings.TrimPrefix(key, "shift+")
+	case strings.HasPrefix(key, "ctrl+"):
+		rest := strings.TrimPrefix(key, "ctrl+")
+		if len(rest) == 1 && rest[0] >= 'a' && rest[0] <= 'z' {
+			return gocui.KeyCtrlA + gocui.Key(rest[0]-'a'), gocui.ModNone, nil
+		}
+		return nil, gocui.ModNone, fmt.Errorf("unsupported ctrl key %q", name)
+	}
+	if key == " " {
+		return gocui.KeySpace, mod, nil
+	}
+	if named, ok := namedGocuiKeys[key]; ok {
+		return named, mod, nil
+	}
+	runes := []rune(key)
+	if len(runes) == 1 {
+		return runes[0], mod, nil
+	}
+	return nil, gocui.ModNone, fmt.Errorf("unsupported key %q", name)
+}
+
+type helpEntry struct {
+	keys        []string
+	description string
+}
+
+// helpEntriesFor returns effective bindings for the active view plus the
+// global bindings.
+func helpEntriesFor(view string, effective keymap.Map) []helpEntry {
+	var entries []helpEntry
+	if view != "" && view != "global" {
+		for _, binding := range effective.Bindings(view) {
+			entries = append(entries, helpEntry{keys: binding.Defaults, description: binding.Description})
+		}
+	}
+	for _, binding := range effective.Bindings("global") {
+		entries = append(entries, helpEntry{keys: binding.Defaults, description: binding.Description})
+	}
+	return entries
+}
+
+func displayKeyName(normalized string) string {
+	switch {
+	case strings.HasPrefix(normalized, "ctrl+"):
+		return "<" + normalized + ">"
+	case strings.HasPrefix(normalized, "alt+"):
+		return "Alt+" + displayBaseKey(strings.TrimPrefix(normalized, "alt+"))
+	case strings.HasPrefix(normalized, "shift+"):
+		return "Shift+" + displayBaseKey(strings.TrimPrefix(normalized, "shift+"))
+	default:
+		return displayBaseKey(normalized)
+	}
+}
+
+func displayBaseKey(key string) string {
+	switch key {
+	case " ":
+		return "<space>"
+	case "up":
+		return "↑"
+	case "down":
+		return "↓"
+	case "left":
+		return "←"
+	case "right":
+		return "→"
+	case "tab":
+		return "<tab>"
+	case "esc":
+		return "<esc>"
+	case "enter":
+		return "<enter>"
+	case "backspace":
+		return "<backspace>"
+	case "delete":
+		return "<delete>"
+	case "insert":
+		return "<insert>"
+	case "home":
+		return "<home>"
+	case "end":
+		return "<end>"
+	case "pgup":
+		return "<pgup>"
+	case "pgdown":
+		return "<pgdown>"
+	default:
+		if strings.HasPrefix(key, "f") && len(key) > 1 {
+			return "<" + key + ">"
+		}
+		return key
+	}
+}
+
+type helpColumn struct {
+	textLen     int
+	keysText    string
+	description string
+}
+
+// buildHelpMessage renders the aligned help table for entries.
+func buildHelpMessage(entries []helpEntry) (string, []helpColumn) {
+	columns := make([]helpColumn, 0, len(entries))
+	for _, entry := range entries {
+		keyStrs := make([]string, 0, len(entry.keys))
+		for _, key := range entry.keys {
+			keyStrs = append(keyStrs, fmt.Sprintf("\x1b[1;33m%s\x1b[0m", displayKeyName(key)))
+		}
+		text := strings.Join(keyStrs, ", ")
+		columns = append(columns, helpColumn{
+			textLen:     utils.TextLen(text),
+			keysText:    text,
+			description: entry.description,
+		})
+	}
+
 	maxKeysWidth := len("Keybindings") - 2
-	for _, kd := range keyDescriptions {
-		maxKeysWidth = max(kd.textLen, maxKeysWidth)
+	for _, column := range columns {
+		maxKeysWidth = max(column.textLen, maxKeysWidth)
 	}
 
+	var message strings.Builder
 	fmt.Fprintf(&message, "\x1b[1;36m%-*s    %s\x1b[0m\n\n", maxKeysWidth, "Keybindings", "Description")
-	// Build the message with aligned columns
-	for _, kd := range keyDescriptions {
-		spaces := strings.Repeat(" ", maxKeysWidth-kd.textLen)
-		fmt.Fprintf(&message, "  %s%s  %s\n", kd.keysText, spaces, kd.description)
+	for _, column := range columns {
+		spaces := strings.Repeat(" ", maxKeysWidth-column.textLen)
+		fmt.Fprintf(&message, "  %s%s  %s\n", column.keysText, spaces, column.description)
 	}
+	return message.String(), columns
+}
+
+// promptHelpKeybindings shows a message box with the effective keybindings and
+// their descriptions, filtered to the current view plus global shortcuts.
+func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
+	entries := helpEntriesFor(v.Name(), activeKeymap)
+	rendered, keyDescriptions := buildHelpMessage(entries)
+	message := strings.Builder{}
+	message.WriteString(rendered)
 
 	maxX, maxY := g.Size()
 	width := 0
@@ -212,20 +449,15 @@ func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
 		height++
 	}
 
-	// Check if the help view can fit in the current terminal size
 	if width > maxX {
 		width = maxX - 1
 		message.Reset()
 		for _, kd := range keyDescriptions {
-			// kd.keysText
-			paddingLength := (width - utils.TextLen(kd.keysText) - 2) / 2
+			paddingLength := (width - kd.textLen - 2) / 2
 			padding := strings.Repeat(" ", paddingLength)
 			fmt.Fprintf(&message, "%s%s%s\n", padding, kd.keysText, padding)
-			// kd.description
 			paddingLength = (width - utils.TextLen(kd.description) - 2) / 2
 			padding = strings.Repeat(" ", paddingLength)
-			// I am not sure if I should underline the description to somewhat separate them from the next keybind
-			// White underlined: \x1b[37m;4m
 			desc := fmt.Sprintf("\x1b[37m%s%s", padding, kd.description)
 			fmt.Fprintf(&message, "%s%-*s\x1b[39m\n", desc, width-utils.TextLen(desc)-1, " ")
 		}
@@ -236,15 +468,16 @@ func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
 
 	x0 := maxX/2 - width/2
 	y0 := maxY/2 - height/2
-	if v, err := g.SetView("help", x0, y0, x0+width, y0+height, 0); err != nil {
+	currentView := v.Name()
+	if hv, err := g.SetView("help", x0, y0, x0+width, y0+height, 0); err != nil {
 		originalCursor := g.Cursor
 		g.Cursor = false
 		if err != gocui.ErrUnknownView {
 			return err
 		}
-		v.Title = "Help / Keybindings"
-		v.Editable = false
-		fmt.Fprint(v, message.String())
+		hv.Title = "Help / Keybindings"
+		hv.Editable = false
+		fmt.Fprint(hv, message.String())
 		closeHelp := func(g *gocui.Gui, v *gocui.View) error {
 			g.DeleteKeybinding("help", gocui.KeyEnter, gocui.ModNone)
 			g.DeleteKeybinding("help", gocui.KeyEsc, gocui.ModNone)
@@ -257,49 +490,4 @@ func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
 	}
 	_, err := g.SetCurrentView("help")
 	return err
-}
-
-// keyToString converts a gocui.Key to a human-readable string, using Unicode arrows for the arrow keys and angle brackets for special keys.
-func keyToString(key any, mod gocui.Modifier) string {
-	text := ""
-	switch mod {
-	case gocui.ModShift:
-		text += "Shift+"
-	case gocui.ModAlt:
-		text += "Alt+"
-	case gocui.ModMouseCtrl:
-		text += "MouseCtrl+"
-	}
-	switch k := key.(type) {
-	case rune:
-		text += fmt.Sprintf("%c", k)
-	case gocui.Key:
-		switch key {
-		case gocui.KeyArrowLeft:
-			text += "\u2190"
-		case gocui.KeyArrowUp:
-			text += "\u2191"
-		case gocui.KeyArrowRight:
-			text += "\u2192"
-		case gocui.KeyArrowDown:
-			text += "\u2193"
-		case gocui.KeyTab:
-			text += "<tab>"
-		case gocui.KeyEsc:
-			text += "<esc>"
-		case gocui.KeyEnter:
-			text += "<enter>"
-		case gocui.KeySpace:
-			text += "<space>"
-		case gocui.KeyCtrlC:
-			text += "<ctrl+c>"
-		case gocui.KeyCtrlL:
-			text += "<ctrl+l>"
-		default:
-			text += fmt.Sprintf("%v", key)
-		}
-	default:
-		panic(fmt.Sprintf("invalid key type: %T", key))
-	}
-	return text
 }

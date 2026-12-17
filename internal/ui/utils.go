@@ -11,6 +11,7 @@ import (
 	"github.com/awesome-gocui/gocui"
 
 	"github.com/MPCodeWriter21/Tigo/internal/config"
+	"github.com/MPCodeWriter21/Tigo/internal/keymap"
 	"github.com/MPCodeWriter21/Tigo/pkg/db"
 	"github.com/MPCodeWriter21/Tigo/pkg/logs"
 	"github.com/MPCodeWriter21/Tigo/pkg/task"
@@ -485,16 +486,34 @@ func StartupConfigError(err error) {
 	startupErr = err
 }
 
+// prepareConfigReload loads and validates the configuration, including the
+// keymap, before the running UI swaps any state.
+func prepareConfigReload(root string) (*config.TigoConfig, error) {
+	newCfg, err := config.LoadConfig(root)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := keymap.Build(newCfg.Keys); err != nil {
+		return nil, err
+	}
+	return newCfg, nil
+}
+
 // reloadConfig reloads the configuration from disk and updates the views. It keeps the same task selected if it still exists after reloading.
 func reloadConfig(g *gocui.Gui, _ *gocui.View) error {
-	var newCfg *config.TigoConfig
-	newCfg, err := config.LoadConfig(tigoRoot)
+	newCfg, err := prepareConfigReload(tigoRoot)
 	if err != nil {
 		return promptMessageBox(g, "Invalid Config",
 			fmt.Sprintf("\x1b[31mFailed to reload config:\x1b[39m\n%s\nCurrent config is unchanged.", err.Error()),
 			"tasks", false)
 	}
+	if err := applyKeymap(g, newCfg); err != nil {
+		return promptMessageBox(g, "Invalid Keymap",
+			fmt.Sprintf("\x1b[31mFailed to reload keybindings:\x1b[39m\n%s\nCurrent keymap is unchanged.", err.Error()),
+			"tasks", false)
+	}
 	cfg = newCfg
+	g.Mouse = cfg.UI.Mouse
 	logs.Append(logs.LevelInfo, "Config reloaded.")
 	return reloadTasks(g, nil)
 }

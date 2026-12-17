@@ -38,6 +38,39 @@
       "enum": ["none", "alphabetical", "reverse-alphabetical", "length", "reverse-length"],
       "default": "none",
       "description": "Sort tags: none, alphabetical, reverse-alphabetical, length, reverse-length"
+    },
+    "theme": {
+      "type": "string",
+      "default": "default",
+      "description": "Built-in or custom theme name"
+    },
+    "ui": {
+      "type": "object",
+      "description": "TUI input and display settings",
+      "properties": {
+        "mouse": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable terminal mouse support"
+        }
+      },
+      "additionalProperties": false
+    },
+    "keys": {
+      "type": "object",
+      "description": "Per-view keybinding overrides: keys.<view>.<action> = [key, ...]",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        }
+      }
     }
   },
   "additionalProperties": false

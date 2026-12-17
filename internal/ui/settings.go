@@ -37,11 +37,6 @@ var settingsState = settingsStateType{Collapsed: map[string]bool{}}
 
 var settingsGroupOrder = []string{"General", "Appearance", "Input", "Keys"}
 
-// keymapSummaryText is refreshed by initKeybindings so settings can show a
-// summary without referencing the bindings slice during package init.
-var keymapSummaryText = "Press ? to view effective shortcuts"
-
-// keymapSummary returns a compact description of the active tasks shortcuts.
 func keymapSummary() string {
 	return keymapSummaryText
 }
@@ -226,6 +221,9 @@ func renderSettings(g *gocui.Gui) error {
 }
 
 func applySettingsConfig(g *gocui.Gui, conf *config.TigoConfig) error {
+	if err := applyKeymap(g, conf); err != nil {
+		return err
+	}
 	cfg = conf
 	g.Mouse = cfg.UI.Mouse
 	if err := applyTaskFilters(); err != nil {

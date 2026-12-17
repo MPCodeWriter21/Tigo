@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -95,6 +96,9 @@ func TestSaveLocalConfigRoundTrip(t *testing.T) {
 	cfg.TagSortOrder = "alphabetical"
 	cfg.Theme = "dracula"
 	cfg.UI.Mouse = false
+	cfg.Keys = map[string]map[string][]string{
+		"tasks": {"move_down": {"x"}},
+	}
 
 	if err := SaveLocalConfig(root, cfg); err != nil {
 		t.Fatalf("SaveLocalConfig: %v", err)
@@ -107,7 +111,7 @@ func TestSaveLocalConfigRoundTrip(t *testing.T) {
 	if err := LoadConfigFromPath(path, loaded); err != nil {
 		t.Fatalf("LoadConfigFromPath: %v", err)
 	}
-	if *loaded != *cfg {
+	if !reflect.DeepEqual(loaded, cfg) {
 		t.Fatalf("round-trip mismatch:\n got %+v\nwant %+v", *loaded, *cfg)
 	}
 }

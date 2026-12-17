@@ -1,6 +1,6 @@
 # Add configurable keymap with conflict validation
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 45
 - TAGS: config, keymap, ui
 

@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -330,8 +331,8 @@ show_closed: true`), 0644)
 			t.Fatalf("unexpected error: %v", err)
 		}
 		def := DefaultConfig()
-		if *cfg != *def {
-			t.Errorf("got %+v, want default %+v", *cfg, def)
+		if !reflect.DeepEqual(cfg, def) {
+			t.Errorf("got %+v, want default %+v", cfg, def)
 		}
 	})
 }
