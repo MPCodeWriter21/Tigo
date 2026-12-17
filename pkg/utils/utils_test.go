@@ -934,3 +934,63 @@ func TestSearchQueryRegEx_EmptyQuery(t *testing.T) {
 		t.Error("SearchQueryRegEx(\"\") should match everything")
 	}
 }
+
+func TestParseDueDateTimeIn_DateOnlyUsesLocalEndOfDay(t *testing.T) {
+	zones := []*time.Location{
+		time.FixedZone("UTC+3:30", 3*3600+30*60),
+		time.FixedZone("UTC-5", -5*3600),
+	}
+	for _, loc := range zones {
+		t.Run(loc.String(), func(t *testing.T) {
+			dt := ParseDueDateTimeIn("2026-12-17", loc)
+			if dt == nil {
+				t.Fatal("ParseDueDateTimeIn returned nil")
+			}
+			if dt.Location() != loc {
+				t.Errorf("location = %v, want %v", dt.Location(), loc)
+			}
+			if dt.Year() != 2026 || dt.Month() != time.December || dt.Day() != 17 {
+				t.Errorf("unexpected date: %v", dt)
+			}
+			if dt.Hour() != 23 || dt.Minute() != 59 || dt.Second() != 59 {
+				t.Errorf("date-only due date should be end of local day, got %v", dt)
+			}
+
+			noon := time.Date(2026, time.December, 17, 11, 41, 0, 0, loc)
+			if !dt.After(noon) {
+				t.Errorf("task due today should not be overdue at local noon: due=%v now=%v", dt, noon)
+			}
+			yesterday := ParseDueDateTimeIn("2026-12-16", loc)
+			if !yesterday.Before(noon) {
+				t.Errorf("task due yesterday should be overdue: due=%v now=%v", yesterday, noon)
+			}
+		})
+	}
+}
+
+func TestParseDueDateTimeIn_ExplicitOffsetPreserved(t *testing.T) {
+	loc := time.FixedZone("UTC-5", -5*3600)
+	dt := ParseDueDateTimeIn("2026-01-15T10:30:00+05:30", loc)
+	if dt == nil {
+		t.Fatal("ParseDueDateTimeIn returned nil")
+	}
+	_, offset := dt.Zone()
+	if offset != 5*3600+30*60 {
+		t.Errorf("offset = %d, want +05:30", offset)
+	}
+}
+
+func TestParseDueDateTimeIn_NaiveDateTimeUsesLocation(t *testing.T) {
+	loc := time.FixedZone("UTC+3:30", 3*3600+30*60)
+	dt := ParseDueDateTimeIn("2026-06-14 15:04:05", loc)
+	if dt == nil {
+		t.Fatal("ParseDueDateTimeIn returned nil")
+	}
+	if dt.Hour() != 15 || dt.Minute() != 4 {
+		t.Errorf("unexpected time: %v", dt)
+	}
+	_, offset := dt.Zone()
+	if offset != 3*3600+30*60 {
+		t.Errorf("offset = %d, want +03:30", offset)
+	}
+}

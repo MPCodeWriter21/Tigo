@@ -182,17 +182,33 @@ func ParseRelativeDateTime(input string) (string, *time.Time, error) {
 	}
 }
 
-// ParseDueDateTime parses a date string into a time.Time value.
+// ParseDueDateTime parses a date string into a time.Time value using the
+// local timezone for layouts without an explicit zone.
 // Returns nil if the string cannot be parsed (invalid/empty format).
 func ParseDueDateTime(dueDate string) *time.Time {
+	return ParseDueDateTimeIn(dueDate, time.Local)
+}
+
+// ParseDueDateTimeIn parses a date string into a time.Time value, using loc
+// for layouts without an explicit zone. Date-only values are treated as the
+// end of that local day.
+// Returns nil if the string cannot be parsed (invalid/empty format).
+func ParseDueDateTimeIn(dueDate string, loc *time.Location) *time.Time {
 	if dueDate == "" {
 		return nil
 	}
+	if loc == nil {
+		loc = time.Local
+	}
 	for _, f := range DateFormats {
-		t, err := time.Parse(f, dueDate)
-		if err == nil {
-			return &t
+		t, err := time.ParseInLocation(f, dueDate, loc)
+		if err != nil {
+			continue
 		}
+		if f == "2006-01-02" {
+			t = time.Date(t.Year(), t.Month(), t.Day(), 23, 59, 59, 999999999, loc)
+		}
+		return &t
 	}
 	return nil
 }
