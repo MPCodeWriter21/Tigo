@@ -112,7 +112,7 @@ func main() {
 		}
 		if err := cli.Run(rootPath, cfg, cliArgs); err != nil {
 			fmt.Fprintf(os.Stderr, "Error: %v\n", err)
-			return
+			os.Exit(1)
 		}
 		return
 	}
