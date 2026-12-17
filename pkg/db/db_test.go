@@ -735,3 +735,35 @@ func TestResolveExplicitRoot(t *testing.T) {
 		t.Errorf("ResolveExplicitRoot(file) should fail")
 	}
 }
+
+func TestDiscoverTasks_IgnoresMalformedTaskDirectories(t *testing.T) {
+	root := filepath.Join(t.TempDir(), ".tigo")
+	if err := Init(root); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	id, err := CreateNewTask(root, "Real task", 50, nil, "", "")
+	if err != nil {
+		t.Fatalf("CreateNewTask: %v", err)
+	}
+
+	// Simulate a copied or renamed task directory.
+	malformed := filepath.Join(root, id+"-copy")
+	if err := os.MkdirAll(malformed, 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(malformed, "TASK.md"), data, 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	found, err := DiscoverTasks(root)
+	if err != nil {
+		t.Fatalf("DiscoverTasks: %v", err)
+	}
+	if len(found) != 1 || found[0] != id {
+		t.Errorf("DiscoverTasks = %v, want [%s]", found, id)
+	}
+}

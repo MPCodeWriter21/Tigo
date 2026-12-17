@@ -216,7 +216,12 @@ func DiscoverTasks(root string) ([]string, error) {
 
 	for _, entry := range entries {
 		if entry.IsDir() {
-			// A brief format check could be added, but checking for TASK.md is safer
+			// Only timestamp-formatted task directories are managed by the CLI
+			// and TUI. Ignore hand-named or copied directories so they cannot
+			// appear in listings but fail every ID-based command.
+			if !IsValidTaskID(entry.Name()) {
+				continue
+			}
 			taskMD := filepath.Join(root, entry.Name(), "TASK.md")
 			if _, err := os.Stat(taskMD); err == nil {
 				taskIDs = append(taskIDs, entry.Name())

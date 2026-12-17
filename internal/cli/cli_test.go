@@ -1911,3 +1911,57 @@ func TestDuplicateTagsNormalized(t *testing.T) {
 		t.Errorf("tags after add = %v, want [Dup Other new]", parsed.Tags)
 	}
 }
+
+// TestMalformedTaskDirsIgnored verifies non-ID task directories are not listed or counted.
+func TestMalformedTaskDirsIgnored(t *testing.T) {
+	root, cfg := setupTest(t)
+	id := createTestTask(t, root, "Real task", 55, []string{"tag"})
+
+	malformedDir := filepath.Join(root, id+"-copy")
+	if err := os.MkdirAll(malformedDir, 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(malformedDir, "TASK.md"), data, 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	listOut, err := runCapture(t, root, cfg, []string{"list", "--status", "*", "--json"})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	var listed []jsonTask
+	if err := json.Unmarshal([]byte(listOut), &listed); err != nil {
+		t.Fatalf("list JSON: %v", err)
+	}
+	if len(listed) != 1 || listed[0].ID != id {
+		t.Errorf("list = %+v, want only real task", listed)
+	}
+
+	statsOut, err := runCapture(t, root, cfg, []string{"stats", "--json"})
+	if err != nil {
+		t.Fatalf("stats: %v", err)
+	}
+	var stats jsonStats
+	if err := json.Unmarshal([]byte(statsOut), &stats); err != nil {
+		t.Fatalf("stats JSON: %v", err)
+	}
+	if stats.Total != 1 {
+		t.Errorf("stats total = %d, want 1", stats.Total)
+	}
+
+	tagsOut, err := runCapture(t, root, cfg, []string{"tags", "--status", "*", "--json"})
+	if err != nil {
+		t.Fatalf("tags: %v", err)
+	}
+	var counts []jsonTagCount
+	if err := json.Unmarshal([]byte(tagsOut), &counts); err != nil {
+		t.Fatalf("tags JSON: %v", err)
+	}
+	if len(counts) != 1 || counts[0].Count != 1 {
+		t.Errorf("tag counts = %+v, want one tag counted once", counts)
+	}
+}
