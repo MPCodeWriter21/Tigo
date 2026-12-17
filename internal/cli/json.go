@@ -9,6 +9,17 @@ import (
 	"github.com/MPCodeWriter21/Tigo/pkg/task"
 )
 
+// JSONSchema is the schema identifier emitted by every JSON command.
+const JSONSchema = "tigo.cli/v1"
+
+// jsonEnvelope wraps every JSON command payload with a stable schema marker
+// and the command name.
+type jsonEnvelope struct {
+	Schema  string `json:"schema"`
+	Command string `json:"command"`
+	Data    any    `json:"data"`
+}
+
 // jsonTask is the machine-readable representation of a task.
 type jsonTask struct {
 	ID          string   `json:"id"`
@@ -72,11 +83,15 @@ func toJSONTasks(tasks []*task.Task) []jsonTask {
 	return out
 }
 
-// writeJSON writes v as a single JSON value on stdout.
-func writeJSON(v any) error {
+// writeJSON writes v wrapped in the versioned tigo.cli/v1 envelope on stdout.
+func writeJSON(command string, v any) error {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetEscapeHTML(false)
-	return enc.Encode(v)
+	return enc.Encode(jsonEnvelope{
+		Schema:  JSONSchema,
+		Command: command,
+		Data:    v,
+	})
 }
 
 // stripJSONFlags removes --json and --format json from args and reports

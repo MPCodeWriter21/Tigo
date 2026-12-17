@@ -1,6 +1,6 @@
 # Wrap CLI JSON output in a versioned envelope
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 55
 - TAGS: cli, automation
 

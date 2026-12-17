@@ -1545,6 +1545,28 @@ func runCapture(t *testing.T, root string, cfg *config.TigoConfig, args []string
 	return buf.String(), runErr
 }
 
+type testJSONEnvelope[T any] struct {
+	Schema  string `json:"schema"`
+	Command string `json:"command"`
+	Data    T      `json:"data"`
+}
+
+// decodeJSONEnvelope asserts the versioned envelope and returns its data.
+func decodeJSONEnvelope[T any](t *testing.T, out, command string) T {
+	t.Helper()
+	var env testJSONEnvelope[T]
+	if err := json.Unmarshal([]byte(out), &env); err != nil {
+		t.Fatalf("%s JSON invalid: %v\n%s", command, err, out)
+	}
+	if env.Schema != JSONSchema {
+		t.Fatalf("%s schema = %q, want %q\n%s", command, env.Schema, JSONSchema, out)
+	}
+	if env.Command != command {
+		t.Fatalf("%s envelope command = %q, want %q", command, env.Command, command)
+	}
+	return env.Data
+}
+
 // TestCmdJSONOutput verifies machine-readable output across commands.
 func TestCmdJSONOutput(t *testing.T) {
 	root, cfg := setupTest(t)
@@ -1553,10 +1575,7 @@ func TestCmdJSONOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create --json: %v", err)
 	}
-	var created jsonTask
-	if err := json.Unmarshal([]byte(createOut), &created); err != nil {
-		t.Fatalf("create JSON invalid: %v\n%s", err, createOut)
-	}
+	created := decodeJSONEnvelope[jsonTask](t, createOut, "create")
 	if created.ID == "" || created.Title != "JSON task" || created.Status != "OPEN" || created.Priority != 50 {
 		t.Errorf("unexpected created object: %+v", created)
 	}
@@ -1583,10 +1602,7 @@ func TestCmdJSONOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list --format json: %v", err)
 	}
-	var listed []jsonTask
-	if err := json.Unmarshal([]byte(listOut), &listed); err != nil {
-		t.Fatalf("list JSON invalid: %v\n%s", err, listOut)
-	}
+	listed := decodeJSONEnvelope[[]jsonTask](t, listOut, "list")
 	if len(listed) != 2 {
 		t.Errorf("list JSON len = %d, want 2", len(listed))
 	}
@@ -1595,10 +1611,7 @@ func TestCmdJSONOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("show --json: %v", err)
 	}
-	var shown jsonTask
-	if err := json.Unmarshal([]byte(showOut), &shown); err != nil {
-		t.Fatalf("show JSON invalid: %v\n%s", err, showOut)
-	}
+	shown := decodeJSONEnvelope[jsonTask](t, showOut, "show")
 	if shown.Description != "Body" || shown.ID != created.ID {
 		t.Errorf("unexpected show object: %+v", shown)
 	}
@@ -1607,10 +1620,7 @@ func TestCmdJSONOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stats --json: %v", err)
 	}
-	var stats jsonStats
-	if err := json.Unmarshal([]byte(statsOut), &stats); err != nil {
-		t.Fatalf("stats JSON invalid: %v\n%s", err, statsOut)
-	}
+	stats := decodeJSONEnvelope[jsonStats](t, statsOut, "stats")
 	if stats.Total != 2 || stats.Open != 2 || stats.Closed != 0 {
 		t.Errorf("unexpected stats: %+v", stats)
 	}
@@ -1619,10 +1629,7 @@ func TestCmdJSONOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tags --json: %v", err)
 	}
-	var tags []jsonTagCount
-	if err := json.Unmarshal([]byte(tagsOut), &tags); err != nil {
-		t.Fatalf("tags JSON invalid: %v\n%s", err, tagsOut)
-	}
+	tags := decodeJSONEnvelope[[]jsonTagCount](t, tagsOut, "tags")
 	if len(tags) != 2 {
 		t.Errorf("tags JSON = %+v, want 2 entries", tags)
 	}
@@ -1631,10 +1638,7 @@ func TestCmdJSONOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("search --json: %v", err)
 	}
-	var found []jsonTask
-	if err := json.Unmarshal([]byte(searchOut), &found); err != nil {
-		t.Fatalf("search JSON invalid: %v\n%s", err, searchOut)
-	}
+	found := decodeJSONEnvelope[[]jsonTask](t, searchOut, "search")
 	if len(found) != 1 || found[0].ID != created.ID {
 		t.Errorf("search JSON = %+v", found)
 	}
@@ -1643,10 +1647,7 @@ func TestCmdJSONOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("close --json: %v", err)
 	}
-	var closed jsonResult
-	if err := json.Unmarshal([]byte(closeOut), &closed); err != nil {
-		t.Fatalf("close JSON invalid: %v\n%s", err, closeOut)
-	}
+	closed := decodeJSONEnvelope[jsonResult](t, closeOut, "close")
 	if !closed.OK || closed.Status != "CLOSED" {
 		t.Errorf("close result = %+v", closed)
 	}
@@ -1655,8 +1656,9 @@ func TestCmdJSONOutput(t *testing.T) {
 	if err != nil {
 		t.Fatalf("search empty --json: %v", err)
 	}
-	if strings.TrimSpace(emptyOut) != "[]" {
-		t.Errorf("empty JSON result = %q, want []", emptyOut)
+	empty := decodeJSONEnvelope[[]jsonTask](t, emptyOut, "search")
+	if len(empty) != 0 {
+		t.Errorf("empty JSON data = %+v, want empty array", empty)
 	}
 
 	if _, err := runCapture(t, root, cfg, []string{"list", "--format", "yaml"}); err == nil {
@@ -1849,10 +1851,7 @@ func TestDuplicateTagsNormalized(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create --json: %v", err)
 	}
-	var created jsonTask
-	if err := json.Unmarshal([]byte(createOut), &created); err != nil {
-		t.Fatalf("create JSON: %v", err)
-	}
+	created := decodeJSONEnvelope[jsonTask](t, createOut, "create")
 	if strings.Join(created.Tags, ",") != "dup,other" {
 		t.Errorf("created tags = %v, want [dup other]", created.Tags)
 	}
@@ -1866,10 +1865,7 @@ func TestDuplicateTagsNormalized(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tags --json: %v", err)
 	}
-	var counts []jsonTagCount
-	if err := json.Unmarshal([]byte(tagsOut), &counts); err != nil {
-		t.Fatalf("tags JSON: %v", err)
-	}
+	counts := decodeJSONEnvelope[[]jsonTagCount](t, tagsOut, "tags")
 	if len(counts) != 2 {
 		t.Fatalf("tag counts = %+v, want 2 unique tags", counts)
 	}
@@ -1933,10 +1929,7 @@ func TestMalformedTaskDirsIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	var listed []jsonTask
-	if err := json.Unmarshal([]byte(listOut), &listed); err != nil {
-		t.Fatalf("list JSON: %v", err)
-	}
+	listed := decodeJSONEnvelope[[]jsonTask](t, listOut, "list")
 	if len(listed) != 1 || listed[0].ID != id {
 		t.Errorf("list = %+v, want only real task", listed)
 	}
@@ -1945,10 +1938,7 @@ func TestMalformedTaskDirsIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("stats: %v", err)
 	}
-	var stats jsonStats
-	if err := json.Unmarshal([]byte(statsOut), &stats); err != nil {
-		t.Fatalf("stats JSON: %v", err)
-	}
+	stats := decodeJSONEnvelope[jsonStats](t, statsOut, "stats")
 	if stats.Total != 1 {
 		t.Errorf("stats total = %d, want 1", stats.Total)
 	}
@@ -1957,11 +1947,60 @@ func TestMalformedTaskDirsIgnored(t *testing.T) {
 	if err != nil {
 		t.Fatalf("tags: %v", err)
 	}
-	var counts []jsonTagCount
-	if err := json.Unmarshal([]byte(tagsOut), &counts); err != nil {
-		t.Fatalf("tags JSON: %v", err)
-	}
+	counts := decodeJSONEnvelope[[]jsonTagCount](t, tagsOut, "tags")
 	if len(counts) != 1 || counts[0].Count != 1 {
 		t.Errorf("tag counts = %+v, want one tag counted once", counts)
+	}
+}
+
+// TestJSONEnvelopeAllCommands verifies every JSON command carries the
+// versioned envelope with the right command name.
+func TestJSONEnvelopeAllCommands(t *testing.T) {
+	root, cfg := setupTest(t)
+
+	createOut, err := runCapture(t, root, cfg, []string{"create", "Envelope", "--due", "2020-01-01", "--json"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	created := decodeJSONEnvelope[jsonTask](t, createOut, "create")
+
+	commands := []struct {
+		command string
+		args    []string
+	}{
+		{"list", []string{"list", "--status", "*", "--json"}},
+		{"show", []string{"show", created.ID, "--json"}},
+		{"edit", []string{"edit", created.ID, "--title", "Envelope edited", "--json"}},
+		{"top", []string{"top", "5", "--json"}},
+		{"next", []string{"next", "--json"}},
+		{"overdue", []string{"overdue", "--json"}},
+		{"search", []string{"search", "Envelope", "--json"}},
+		{"open", []string{"open", created.ID, "--json"}},
+		{"close", []string{"close", created.ID, "--json"}},
+		{"stats", []string{"stats", "--json"}},
+		{"tags", []string{"tags", "--json"}},
+		{"delete", []string{"delete", created.ID, "--json"}},
+	}
+	for _, tc := range commands {
+		out, err := runCapture(t, root, cfg, tc.args)
+		if err != nil {
+			t.Fatalf("%s: %v", tc.command, err)
+		}
+		var env testJSONEnvelope[json.RawMessage]
+		if err := json.Unmarshal([]byte(out), &env); err != nil {
+			t.Fatalf("%s invalid JSON: %v\n%s", tc.command, err, out)
+		}
+		if env.Schema != JSONSchema || env.Command != tc.command || len(env.Data) == 0 {
+			t.Errorf("%s envelope = schema:%q command:%q data:%s", tc.command, env.Schema, env.Command, env.Data)
+		}
+	}
+
+	// Errors return an error and write nothing to stdout.
+	errOut, err := runCapture(t, root, cfg, []string{"show", "20200101-000000", "--json"})
+	if err == nil {
+		t.Fatal("show missing --json should fail")
+	}
+	if strings.TrimSpace(errOut) != "" {
+		t.Errorf("failed command wrote to stdout: %q", errOut)
 	}
 }

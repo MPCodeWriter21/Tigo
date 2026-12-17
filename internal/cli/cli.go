@@ -500,7 +500,7 @@ func cmdCreate(root string, cfg *config.TigoConfig, args []string, jsonOutput bo
 		if err != nil {
 			return err
 		}
-		return writeJSON(toJSONTask(t, true))
+		return writeJSON("create", toJSONTask(t, true))
 	}
 	if printID {
 		fmt.Println(id)
@@ -647,7 +647,7 @@ func cmdList(root string, cfg *config.TigoConfig, args []string, jsonOutput bool
 	}
 
 	if jsonOutput {
-		return writeJSON(toJSONTasks(filtered))
+		return writeJSON("list", toJSONTasks(filtered))
 	}
 	if len(filtered) == 0 {
 		fmt.Println("No tasks found.")
@@ -671,7 +671,7 @@ func cmdShow(root string, args []string, jsonOutput bool) error {
 	}
 
 	if jsonOutput {
-		return writeJSON(toJSONTask(t, true))
+		return writeJSON("show", toJSONTask(t, true))
 	}
 
 	fmt.Printf("ID:          %s\n", t.ID)
@@ -818,7 +818,7 @@ func cmdEdit(root string, args []string, jsonOutput bool) error {
 		return fmt.Errorf("save task: %w", err)
 	}
 	if jsonOutput {
-		return writeJSON(toJSONTask(t, true))
+		return writeJSON("edit", toJSONTask(t, true))
 	}
 	fmt.Printf("Updated task %s\n", t.ID)
 	return nil
@@ -838,7 +838,7 @@ func cmdDelete(root string, args []string, jsonOutput bool) error {
 		return err
 	}
 	if jsonOutput {
-		return writeJSON(jsonResult{ID: id, OK: true})
+		return writeJSON("delete", jsonResult{ID: id, OK: true})
 	}
 	fmt.Printf("Deleted task %s\n", id)
 	return nil
@@ -857,7 +857,7 @@ func cmdClose(root string, args []string, jsonOutput bool) error {
 	defer unlock()
 	if t.Status == "CLOSED" {
 		if jsonOutput {
-			return writeJSON(jsonResult{ID: t.ID, Status: t.Status, OK: true})
+			return writeJSON("close", jsonResult{ID: t.ID, Status: t.Status, OK: true})
 		}
 		fmt.Printf("Task %s is already closed.\n", t.ID)
 		return nil
@@ -868,7 +868,7 @@ func cmdClose(root string, args []string, jsonOutput bool) error {
 		return err
 	}
 	if jsonOutput {
-		return writeJSON(jsonResult{ID: t.ID, Status: t.Status, OK: true})
+		return writeJSON("close", jsonResult{ID: t.ID, Status: t.Status, OK: true})
 	}
 	fmt.Printf("Closed task %s\n", t.ID)
 	return nil
@@ -887,7 +887,7 @@ func cmdOpen(root string, args []string, jsonOutput bool) error {
 	defer unlock()
 	if t.Status == "OPEN" {
 		if jsonOutput {
-			return writeJSON(jsonResult{ID: t.ID, Status: t.Status, OK: true})
+			return writeJSON("open", jsonResult{ID: t.ID, Status: t.Status, OK: true})
 		}
 		fmt.Printf("Task %s is already open.\n", t.ID)
 		return nil
@@ -898,7 +898,7 @@ func cmdOpen(root string, args []string, jsonOutput bool) error {
 		return err
 	}
 	if jsonOutput {
-		return writeJSON(jsonResult{ID: t.ID, Status: t.Status, OK: true})
+		return writeJSON("open", jsonResult{ID: t.ID, Status: t.Status, OK: true})
 	}
 	fmt.Printf("Opened task %s\n", t.ID)
 	return nil
@@ -985,7 +985,7 @@ func cmdTags(root string, args []string, jsonOutput bool) error {
 		for _, tag := range sortedTags {
 			out = append(out, jsonTagCount{Tag: tag, Count: tagCounts[tag]})
 		}
-		return writeJSON(out)
+		return writeJSON("tags", out)
 	}
 
 	if len(tagCounts) == 0 {
@@ -1056,7 +1056,7 @@ func cmdTop(root string, args []string, jsonOutput bool) error {
 	}
 
 	if jsonOutput {
-		return writeJSON(toJSONTasks(filtered[:n]))
+		return writeJSON("top", toJSONTasks(filtered[:n]))
 	}
 
 	if n == 0 {
@@ -1111,9 +1111,9 @@ func cmdNext(root string, args []string, jsonOutput bool) error {
 
 	if jsonOutput {
 		if len(withDue) == 0 {
-			return writeJSON([]jsonTask{})
+			return writeJSON("next", []jsonTask{})
 		}
-		return writeJSON([]jsonTask{toJSONTask(withDue[0], false)})
+		return writeJSON("next", []jsonTask{toJSONTask(withDue[0], false)})
 	}
 
 	if len(withDue) == 0 {
@@ -1166,7 +1166,7 @@ func cmdOverdue(root string, cfg *config.TigoConfig, args []string, jsonOutput b
 	})
 
 	if jsonOutput {
-		return writeJSON(toJSONTasks(overdue))
+		return writeJSON("overdue", toJSONTasks(overdue))
 	}
 
 	if len(overdue) == 0 {
@@ -1242,7 +1242,7 @@ func cmdSearch(root string, cfg *config.TigoConfig, args []string, jsonOutput bo
 	}
 
 	if jsonOutput {
-		return writeJSON(toJSONTasks(results))
+		return writeJSON("search", toJSONTasks(results))
 	}
 	if len(results) == 0 {
 		fmt.Println("No matching tasks found.")
@@ -1283,7 +1283,7 @@ func cmdStats(root string, args []string, jsonOutput bool) error {
 	}
 
 	if jsonOutput {
-		return writeJSON(jsonStats{
+		return writeJSON("stats", jsonStats{
 			Total:   total,
 			Open:    openCount,
 			Closed:  closedCount,
