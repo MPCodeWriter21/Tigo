@@ -947,3 +947,49 @@ func TestCmdDelete_PathTraversal(t *testing.T) {
 		t.Errorf("valid task directory should be deleted")
 	}
 }
+
+// TestCmdDescriptionMetadataLines verifies metadata-like description lines are preserved.
+func TestCmdDescriptionMetadataLines(t *testing.T) {
+	root, cfg := setupTest(t)
+	desc := "Body line\n- STATUS: CLOSED\n- PRIORITY: 99\nMore text"
+	id, err := db.CreateNewTask(root, "Meta test", 50, nil, "", desc)
+	if err != nil {
+		t.Fatalf("CreateNewTask: %v", err)
+	}
+
+	parsed, err := task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if parsed.Status != "OPEN" || parsed.Priority != 50 {
+		t.Fatalf("metadata corrupted in description: status=%s priority=%d", parsed.Status, parsed.Priority)
+	}
+
+	if err := Run(root, cfg, []string{"edit", id, "--title", "Meta renamed"}); err != nil {
+		t.Fatalf("edit: %v", err)
+	}
+	parsed, err = task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse after edit: %v", err)
+	}
+	if parsed.Status != "OPEN" || parsed.Priority != 50 {
+		t.Errorf("metadata changed after edit: status=%s priority=%d", parsed.Status, parsed.Priority)
+	}
+	if parsed.Description != desc {
+		t.Errorf("Description = %q, want %q", parsed.Description, desc)
+	}
+
+	if err := Run(root, cfg, []string{"close", id}); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	parsed, err = task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse after close: %v", err)
+	}
+	if parsed.Status != "CLOSED" || parsed.Priority != 50 {
+		t.Errorf("after close: status=%s priority=%d, want CLOSED/50", parsed.Status, parsed.Priority)
+	}
+	if parsed.Description != desc {
+		t.Errorf("Description after close = %q, want %q", parsed.Description, desc)
+	}
+}

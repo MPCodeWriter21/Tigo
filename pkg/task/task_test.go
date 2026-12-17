@@ -113,3 +113,71 @@ func TestValidate_WhitespaceOnlyTitle(t *testing.T) {
 		t.Errorf("expected ErrEmptyTitle, got %v", err)
 	}
 }
+
+func TestParse_MetadataLikeLinesInDescription(t *testing.T) {
+	tempDir := t.TempDir()
+	filePath := filepath.Join(tempDir, "TASK.md")
+
+	desc := "Body line\n- STATUS: CLOSED\n- PRIORITY: 99\n- TAGS: fake\n- DUE: 2020-01-01\nMore text"
+	initial := "# Meta test\n\n- STATUS: OPEN\n- PRIORITY: 50\n\n" + desc + "\n"
+	if err := os.WriteFile(filePath, []byte(initial), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	parsed, err := Parse("123", filePath)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if parsed.Status != "OPEN" {
+		t.Errorf("Status = %q, want OPEN", parsed.Status)
+	}
+	if parsed.Priority != 50 {
+		t.Errorf("Priority = %d, want 50", parsed.Priority)
+	}
+	if len(parsed.Tags) != 0 {
+		t.Errorf("Tags = %v, want empty", parsed.Tags)
+	}
+	if parsed.DueDate != "" {
+		t.Errorf("DueDate = %q, want empty", parsed.DueDate)
+	}
+	if parsed.Description != desc {
+		t.Errorf("Description = %q, want %q", parsed.Description, desc)
+	}
+
+	parsed.Title = "Meta renamed"
+	if err := Serialize(parsed, filePath); err != nil {
+		t.Fatalf("Serialize: %v", err)
+	}
+
+	reparsed, err := Parse("123", filePath)
+	if err != nil {
+		t.Fatalf("re-Parse: %v", err)
+	}
+	if reparsed.Status != "OPEN" || reparsed.Priority != 50 {
+		t.Errorf("metadata corrupted after serialize: status=%q priority=%d", reparsed.Status, reparsed.Priority)
+	}
+	if reparsed.Description != desc {
+		t.Errorf("description lost after serialize: %q", reparsed.Description)
+	}
+}
+
+func TestParse_DescriptionWithoutBlankLine(t *testing.T) {
+	tempDir := t.TempDir()
+	filePath := filepath.Join(tempDir, "TASK.md")
+
+	initial := "# Title\n\n- STATUS: OPEN\n- PRIORITY: 50\nFirst description line\n- STATUS: CLOSED\n"
+	if err := os.WriteFile(filePath, []byte(initial), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	parsed, err := Parse("123", filePath)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if parsed.Status != "OPEN" {
+		t.Errorf("Status = %q, want OPEN", parsed.Status)
+	}
+	want := "First description line\n- STATUS: CLOSED"
+	if parsed.Description != want {
+		t.Errorf("Description = %q, want %q", parsed.Description, want)
+	}
+}

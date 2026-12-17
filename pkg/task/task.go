@@ -53,54 +53,65 @@ func Parse(id, filePath string) (*Task, error) {
 
 	scanner := bufio.NewScanner(file)
 	var descriptionBuilder strings.Builder
-	metadataDone := false
+	// Metadata is only recognized in the header block. Once a blank line
+	// follows metadata, or a non-metadata line appears, the rest is description.
+	inHeader := true
+	seenMetadata := false
 
-	// Basic state machine: title -> metadata -> description
 	for scanner.Scan() {
 		line := scanner.Text()
 		t.RawLines = append(t.RawLines, line)
 
-		if TitleRegex.MatchString(line) && t.Title == "" {
-			t.Title = strings.TrimSpace(TitleRegex.FindStringSubmatch(line)[1])
-			continue
-		}
-
-		if StatusRegex.MatchString(line) {
-			t.Status = strings.TrimSpace(StatusRegex.FindStringSubmatch(line)[1])
-			continue
-		}
-
-		if PriorityRegex.MatchString(line) {
-			p, _ := strconv.Atoi(PriorityRegex.FindStringSubmatch(line)[1])
-			t.Priority = p
-			continue
-		}
-
-		if TagsRegex.MatchString(line) {
-			tagsStr := TagsRegex.FindStringSubmatch(line)[1]
-			parts := strings.SplitSeq(tagsStr, ",")
-			for p := range parts {
-				tag := strings.TrimSpace(p)
-				if tag != "" {
-					t.Tags = append(t.Tags, tag)
-				}
+		if inHeader {
+			if TitleRegex.MatchString(line) && t.Title == "" {
+				t.Title = strings.TrimSpace(TitleRegex.FindStringSubmatch(line)[1])
+				continue
 			}
-			continue
+
+			if StatusRegex.MatchString(line) {
+				t.Status = strings.TrimSpace(StatusRegex.FindStringSubmatch(line)[1])
+				seenMetadata = true
+				continue
+			}
+
+			if PriorityRegex.MatchString(line) {
+				p, _ := strconv.Atoi(PriorityRegex.FindStringSubmatch(line)[1])
+				t.Priority = p
+				seenMetadata = true
+				continue
+			}
+
+			if TagsRegex.MatchString(line) {
+				tagsStr := TagsRegex.FindStringSubmatch(line)[1]
+				parts := strings.SplitSeq(tagsStr, ",")
+				for p := range parts {
+					tag := strings.TrimSpace(p)
+					if tag != "" {
+						t.Tags = append(t.Tags, tag)
+					}
+				}
+				seenMetadata = true
+				continue
+			}
+
+			if DueDateRegex.MatchString(line) {
+				t.DueDate = strings.TrimSpace(DueDateRegex.FindStringSubmatch(line)[1])
+				t.DueDateTime = utils.ParseDueDateTime(t.DueDate)
+				seenMetadata = true
+				continue
+			}
+
+			if strings.TrimSpace(line) == "" {
+				if seenMetadata {
+					inHeader = false
+				}
+				continue
+			}
+
+			// First non-metadata line starts the description.
+			inHeader = false
 		}
 
-		if DueDateRegex.MatchString(line) {
-			t.DueDate = strings.TrimSpace(DueDateRegex.FindStringSubmatch(line)[1])
-			t.DueDateTime = utils.ParseDueDateTime(t.DueDate)
-			continue
-		}
-
-		// Skip empty lines between metadata
-		if !metadataDone && strings.TrimSpace(line) == "" {
-			continue
-		}
-
-		// Assume everything else is description
-		metadataDone = true
 		descriptionBuilder.WriteString(line)
 		descriptionBuilder.WriteString("\n")
 	}
