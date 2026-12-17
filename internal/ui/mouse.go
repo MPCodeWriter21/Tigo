@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/awesome-gocui/gocui"
+
+	"github.com/MPCodeWriter21/Tigo/pkg/db"
 )
 
 // actionChip is one clickable bracket in the footer action bar.
@@ -92,8 +94,16 @@ type contextMenuItem struct {
 	Danger   bool
 }
 
-// taskContextMenuItems builds the task context menu. Undo Delete is kept as a
-// visible disabled entry until a trash entry exists (wired by trash support).
+// hasTrash reports whether at least one recoverable deletion exists.
+func hasTrash() bool {
+	if tigoRoot == "" {
+		return false
+	}
+	entry, err := db.LatestTrash(tigoRoot)
+	return err == nil && entry != nil
+}
+
+// taskContextMenuItems builds the task context menu.
 func taskContextMenuItems() []contextMenuItem {
 	return []contextMenuItem{
 		{Label: "Open", Action: showDetails},
@@ -105,7 +115,7 @@ func taskContextMenuItems() []contextMenuItem {
 			return reloadTasks(g, v)
 		}},
 		{Label: "Copy", Action: copyLine},
-		{Label: "Undo Delete", Disabled: true},
+		{Label: "Undo Delete", Action: undoDelete, Disabled: !hasTrash()},
 		{Label: "Delete", Action: promptDeleteTask, Danger: true},
 	}
 }

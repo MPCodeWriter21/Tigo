@@ -510,7 +510,8 @@ func promptDeleteTask(g *gocui.Gui, v *gocui.View) error {
 			return err
 		}
 		v.Title = " Delete Task? "
-		fmt.Fprintf(v, "Are you sure you want to delete this task? [Enter] Delete  [Esc] Cancel")
+		v.FgColor = gocui.ColorRed
+		fmt.Fprintf(v, "Move this task to trash? [Enter] Delete  [Esc] Cancel")
 
 		if _, err := g.SetCurrentView("deleteDialog"); err != nil {
 			return err
@@ -526,8 +527,15 @@ func submitDeleteTask(g *gocui.Gui, v *gocui.View) error {
 		taskID := t.ID
 		taskTitle := t.Title
 
-		db.DeleteTask(tigoRoot, taskID)
-
+		entry, err := db.TrashTask(tigoRoot, taskID)
+		if err != nil {
+			if delErr := deleteViewDefault(g, v); delErr != nil {
+				return delErr
+			}
+			return promptMessageBox(g, "Delete Failed", fmt.Sprintf("\x1b[31mFailed to move task to trash:\x1b[39m\n%v", err), "", false)
+		}
+		lastDeletedID = entry.ID
+		lastDeletedEntry = entry.Entry
 		trackChange("Delete", taskID, taskTitle, "")
 
 		if selectedTask > 0 {
@@ -541,6 +549,31 @@ func submitDeleteTask(g *gocui.Gui, v *gocui.View) error {
 
 	if err := loadTasks(); err != nil {
 		return err
+	}
+	return updateViews(g)
+}
+
+// undoDelete restores the most recently deleted task from the trash.
+func undoDelete(g *gocui.Gui, v *gocui.View) error {
+	target := lastDeletedEntry
+	entry, err := db.RestoreTask(tigoRoot, target)
+	if err != nil && target != "" {
+		entry, err = db.RestoreTask(tigoRoot, "")
+	}
+	if err != nil {
+		return promptMessageBox(g, "Undo Failed", fmt.Sprintf("\x1b[31mNo deleted task to restore:\x1b[39m\n%v", err), "", false)
+	}
+	lastDeletedID = ""
+	lastDeletedEntry = ""
+	trackChange("Undo Delete", entry.ID, entry.Title, "")
+	if err := loadTasks(); err != nil {
+		return err
+	}
+	for i, t := range tasks {
+		if t.ID == entry.ID {
+			setSelectedTask(i)
+			break
+		}
 	}
 	return updateViews(g)
 }

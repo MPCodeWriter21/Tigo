@@ -1,6 +1,6 @@
 # Make task deletion recoverable with trash and undo
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 50
 - TAGS: cli, data-safety, ux
 

@@ -49,10 +49,12 @@ type jsonStats struct {
 
 // jsonResult is returned by mutating commands in JSON mode.
 type jsonResult struct {
-	ID     string `json:"id"`
-	Status string `json:"status,omitempty"`
-	Title  string `json:"title,omitempty"`
-	OK     bool   `json:"ok"`
+	ID          string `json:"id"`
+	Status      string `json:"status,omitempty"`
+	Title       string `json:"title,omitempty"`
+	OK          bool   `json:"ok"`
+	Recoverable bool   `json:"recoverable,omitempty"`
+	TrashEntry  string `json:"trash_entry,omitempty"`
 }
 
 // toJSONTask converts a task into its JSON representation.

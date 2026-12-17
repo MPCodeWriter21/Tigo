@@ -2004,3 +2004,71 @@ func TestJSONEnvelopeAllCommands(t *testing.T) {
 		t.Errorf("failed command wrote to stdout: %q", errOut)
 	}
 }
+
+func TestCmdDeleteRecoverableAndUndo(t *testing.T) {
+	root, cfg := setupTest(t)
+	id := createTestTask(t, root, "Trash me", 55, []string{"safe"})
+	original, err := os.ReadFile(filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Run(root, cfg, []string{"delete", id}); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, id)); !os.IsNotExist(err) {
+		t.Fatal("task still in root after recoverable delete")
+	}
+	entries, err := db.ListTrash(root)
+	if err != nil || len(entries) != 1 || entries[0].ID != id {
+		t.Fatalf("trash entries = %+v, %v", entries, err)
+	}
+	if err := Run(root, cfg, []string{"undo"}); err != nil {
+		t.Fatalf("undo: %v", err)
+	}
+	restored, err := os.ReadFile(filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("restored task missing: %v", err)
+	}
+	if string(restored) != string(original) {
+		t.Fatalf("restored content changed:\n%s\nwant:\n%s", restored, original)
+	}
+	if err := Run(root, cfg, []string{"undo"}); err == nil {
+		t.Fatal("undo on empty trash should fail")
+	}
+}
+
+func TestCmdDeletePermanentRequiresConfirmation(t *testing.T) {
+	root, cfg := setupTest(t)
+	id := createTestTask(t, root, "Permanent", 50, nil)
+	if err := Run(root, cfg, []string{"delete", id, "--permanent"}); err == nil {
+		t.Fatal("permanent delete without --yes should fail")
+	}
+	if _, err := os.Stat(filepath.Join(root, id, "TASK.md")); err != nil {
+		t.Fatalf("task removed despite missing confirmation: %v", err)
+	}
+	if err := Run(root, cfg, []string{"delete", id, "--permanent", "--yes"}); err != nil {
+		t.Fatalf("permanent delete: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, id)); !os.IsNotExist(err) {
+		t.Fatal("task still exists after permanent delete")
+	}
+	if entries, err := db.ListTrash(root); err != nil || len(entries) != 0 {
+		t.Fatalf("trash = %+v, %v; want empty", entries, err)
+	}
+}
+
+func TestCmdUndoJSONEnvelope(t *testing.T) {
+	root, cfg := setupTest(t)
+	id := createTestTask(t, root, "Undo JSON", 50, nil)
+	if err := Run(root, cfg, []string{"delete", id}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := runCapture(t, root, cfg, []string{"undo", "--json"})
+	if err != nil {
+		t.Fatalf("undo --json: %v", err)
+	}
+	result := decodeJSONEnvelope[jsonResult](t, out, "undo")
+	if !result.OK || result.ID != id {
+		t.Fatalf("undo result = %+v", result)
+	}
+}

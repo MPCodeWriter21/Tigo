@@ -41,6 +41,8 @@ func Run(root string, cfg *config.TigoConfig, args []string) error {
 		return cmdEdit(root, cmdArgs, jsonOutput)
 	case "delete":
 		return cmdDelete(root, cmdArgs, jsonOutput)
+	case "undo":
+		return cmdUndo(root, cmdArgs, jsonOutput)
 	case "close":
 		return cmdClose(root, cmdArgs, jsonOutput)
 	case "open":
@@ -69,7 +71,8 @@ func PrintHelp() {
 	fmt.Println("  list                    List tasks")
 	fmt.Println("  show <id>               Show task details")
 	fmt.Println("  edit <id>               Edit a task")
-	fmt.Println("  delete <id>             Delete a task")
+	fmt.Println("  delete <id>             Move a task to trash (use --permanent --yes to erase)")
+	fmt.Println("  undo [id]               Restore the latest or matching trashed task")
 	fmt.Println("  open <id>               Set a task's status to OPEN")
 	fmt.Println("  close <id>              Set a task's status to CLOSED")
 	fmt.Println("  tags                    Show task counts per tag")
@@ -331,11 +334,20 @@ func cmdHelp(args []string) error {
 		fmt.Println("  tigo -c edit 20260630-123456 --title \"New title\" --tags bug,frontend")
 		fmt.Println("  tigo -c edit 20260630-123456 --due \"next week\" --description \"Updated description\"")
 	case "delete":
-		fmt.Println("Usage: delete <id>")
-		fmt.Println("  Permanently delete a task.")
+		fmt.Println("Usage: delete <id> [--permanent --yes]")
+		fmt.Println("  Move a task to the project-local trash so it can be undone.")
+		fmt.Println("  --permanent --yes permanently removes the task directory.")
 		fmt.Println()
 		fmt.Println("Examples:")
 		fmt.Println("  tigo -c delete 20260630-123456")
+		fmt.Println("  tigo -c delete 20260630-123456 --permanent --yes")
+	case "undo":
+		fmt.Println("Usage: undo [id]")
+		fmt.Println("  Restore the most recently deleted task, or the matching trashed task.")
+		fmt.Println()
+		fmt.Println("Examples:")
+		fmt.Println("  tigo -c undo")
+		fmt.Println("  tigo -c undo 20260630-123456")
 	case "open":
 		fmt.Println("Usage: open <id>")
 		fmt.Println("  Set the task's status to OPEN.")
@@ -824,23 +836,99 @@ func cmdEdit(root string, args []string, jsonOutput bool) error {
 	return nil
 }
 
-// cmdDelete handles the 'delete' command.
+// cmdDelete handles the 'delete' command. Deletion moves the task to trash
+// unless --permanent --yes is supplied.
 func cmdDelete(root string, args []string, jsonOutput bool) error {
-	if len(args) == 0 {
-		return fmt.Errorf("usage: delete <id>")
+	permanent := false
+	confirmed := false
+	var idArg string
+	for _, arg := range args {
+		switch arg {
+		case "--permanent":
+			permanent = true
+		case "--yes":
+			confirmed = true
+		default:
+			if strings.HasPrefix(arg, "-") {
+				return fmt.Errorf("unknown flag: %q", arg)
+			}
+			if idArg != "" {
+				return fmt.Errorf("unexpected argument %q", arg)
+			}
+			idArg = arg
+		}
+	}
+	if idArg == "" {
+		return fmt.Errorf("usage: delete <id> [--permanent --yes]")
+	}
+	if permanent && !confirmed {
+		return fmt.Errorf("permanent delete requires --yes")
 	}
 
-	id, err := resolveTaskID(root, args[0])
+	id, err := resolveTaskID(root, idArg)
 	if err != nil {
 		return err
 	}
-	if err := db.DeleteTask(root, id); err != nil {
+	if permanent {
+		if err := db.DeleteTask(root, id); err != nil {
+			return err
+		}
+		if jsonOutput {
+			return writeJSON("delete", jsonResult{ID: id, OK: true})
+		}
+		fmt.Printf("Permanently deleted task %s\n", id)
+		return nil
+	}
+
+	entry, err := db.TrashTask(root, id)
+	if err != nil {
 		return err
 	}
 	if jsonOutput {
-		return writeJSON("delete", jsonResult{ID: id, OK: true})
+		return writeJSON("delete", jsonResult{
+			ID:          id,
+			OK:          true,
+			Recoverable: true,
+			TrashEntry:  entry.Entry,
+		})
 	}
-	fmt.Printf("Deleted task %s\n", id)
+	fmt.Printf("Deleted task %s (moved to trash %s; run 'undo' to restore)\n", id, entry.Entry)
+	return nil
+}
+
+// cmdUndo handles the 'undo' command, restoring a task from trash.
+func cmdUndo(root string, args []string, jsonOutput bool) error {
+	target := ""
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "-") {
+			return fmt.Errorf("unknown flag: %q", arg)
+		}
+		if target != "" {
+			return fmt.Errorf("unexpected argument %q", arg)
+		}
+		target = arg
+	}
+	if target != "" {
+		// Accept full IDs, prefix/suffix resolution only for IDs; entry names
+		// are handled directly by RestoreTask.
+		if resolved, err := resolveTaskID(root, target); err == nil {
+			target = resolved
+		}
+	}
+	entry, err := db.RestoreTask(root, target)
+	if err != nil {
+		return err
+	}
+	if jsonOutput {
+		return writeJSON("undo", jsonResult{
+			ID:          entry.ID,
+			Title:       entry.Title,
+			OK:          true,
+			Recoverable: true,
+			TrashEntry:  entry.Entry,
+		})
+	}
+	fmt.Printf("Restored task %s\n", entry.ID)
 	return nil
 }
 

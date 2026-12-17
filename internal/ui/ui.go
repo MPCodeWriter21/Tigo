@@ -19,16 +19,18 @@ import (
 const taskHistoryMax = 256
 
 var (
-	tigoRoot        string
-	tasks           []*task.Task
-	allTasks        []*task.Task     // Cached tasks loaded from disk, before filtering
-	allTasksCount   int          = 0 // Total number of tasks, including the hidden ones
-	selectedTask    int          = 0 // Index of the currently selected task in the tasks slice
-	cfg             *config.TigoConfig
-	searchQuery     searchQueryType
-	lastSearchQuery string // Last non-empty query, recalled with Up in the search prompt
-	currentDetail   detail
-	startupErr      error // Non-nil if config loading failed on launch
+	tigoRoot         string
+	tasks            []*task.Task
+	allTasks         []*task.Task     // Cached tasks loaded from disk, before filtering
+	allTasksCount    int          = 0 // Total number of tasks, including the hidden ones
+	selectedTask     int          = 0 // Index of the currently selected task in the tasks slice
+	cfg              *config.TigoConfig
+	searchQuery      searchQueryType
+	lastSearchQuery  string // Last non-empty query, recalled with Up in the search prompt
+	lastDeletedID    string // Task ID moved to trash in this session
+	lastDeletedEntry string // Trash entry name for the last deleted task
+	currentDetail    detail
+	startupErr       error // Non-nil if config loading failed on launch
 
 	taskHistory struct {
 		entries []string // stack of task IDs visited
@@ -535,7 +537,11 @@ func updateViews(g *gocui.Gui) error {
 	if spaceKeyText != "" {
 		statusText += " | " + strings.TrimSuffix(strings.TrimPrefix(spaceKeyText, "| "), " ")
 	}
-	statusText += fmt.Sprintf(" | H: %s CLOSED | %s", hKeyText, gitStatusString(g))
+	statusText += fmt.Sprintf(" | H: %s CLOSED", hKeyText)
+	if lastDeletedID != "" {
+		statusText += fmt.Sprintf(" | u: Undo delete %s", lastDeletedID)
+	}
+	statusText += " | " + gitStatusString(g)
 	if statusText != statusBarView.Buffer() {
 		statusBarView.Clear()
 		fmt.Fprint(statusBarView, statusText)

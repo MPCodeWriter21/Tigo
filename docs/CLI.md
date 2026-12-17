@@ -52,7 +52,8 @@ Used by `create`, `show`, `edit`, and as array elements in `list`, `search`,
 | `list`    | Task object array        | Includes all matching tasks.                      |
 | `show`    | Task object              | Includes `description`.                           |
 | `edit`    | Task object              | Includes `description`.                           |
-| `delete`  | Result object            | `{ "id", "ok" }`.                                 |
+| `delete`  | Result object            | `{ "id", "ok" }`, plus `recoverable` and `trash_entry` when moved to trash. |
+| `undo`    | Result object            | Restores a trashed task; same recoverable fields. |
 | `close`   | Result object            | `{ "id", "status", "ok" }`.                       |
 | `open`    | Result object            | `{ "id", "status", "ok" }`.                       |
 | `tags`    | Tag count array          | `{ "tag": string, "count": integer }`.            |

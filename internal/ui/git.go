@@ -83,6 +83,20 @@ func trackChange(action, taskID, title, details string) {
 			}
 		}
 	}
+	if action == "Undo Delete" {
+		for i, c := range sessionChanges {
+			if c.TaskID == taskID && c.Action == "Delete" {
+				// Deleting then undoing is a net no-op for this session.
+				sessionChanges = append(sessionChanges[:i], sessionChanges[i+1:]...)
+				return
+			}
+		}
+		// The task was deleted in an earlier session; record the restore.
+		sessionChanges = append(sessionChanges, sessionChange{
+			Action: "Restore", TaskID: taskID, Title: title, Details: details,
+		})
+		return
+	}
 	if action == "Delete" {
 		foundCreate := false
 		offset := 0
