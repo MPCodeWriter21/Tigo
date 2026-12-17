@@ -1,8 +1,8 @@
 # Add live search filtering with match counts
 
 - STATUS: OPEN
-- PRIORITY: 60
-- TAGS: ui, search, ux
+- PRIORITY: 70
+- TAGS: search, ui, ux
 
 Tigo applies task search only after Enter and shows a separator plus search query line. Digo's Explorer filter updates on every keystroke, shows a notice with the visible/total count, and keeps prompts open on invalid input.
 

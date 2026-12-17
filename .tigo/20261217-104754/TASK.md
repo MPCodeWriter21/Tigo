@@ -1,8 +1,8 @@
 # Add configurable keymap with conflict validation
 
 - STATUS: OPEN
-- PRIORITY: 75
-- TAGS: ui, keymap, config
+- PRIORITY: 45
+- TAGS: config, keymap, ui
 
 Tigo keybindings are hardcoded in internal/ui/keybinds.go. Digo builds a validated keymap from config tables (internal/keymap/keymap.go): per-screen action key lists, defaults for omitted actions, reserved keys, conflict detection, and help that renders the effective bindings.
 

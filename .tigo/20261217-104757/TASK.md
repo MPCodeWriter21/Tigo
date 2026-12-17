@@ -1,8 +1,8 @@
 # Make task deletion recoverable with trash and undo
 
 - STATUS: OPEN
-- PRIORITY: 85
-- TAGS: data-safety, ux, cli
+- PRIORITY: 50
+- TAGS: cli, data-safety, ux
 
 Tigo delete is permanent (db.DeleteTask calls os.RemoveAll) behind a confirmation dialog. Digo uses trash-backed deletion and undo journals so destructive actions are recoverable and explicit.
 

@@ -1,8 +1,8 @@
 # Add in-TUI settings screen for configuration
 
 - STATUS: OPEN
-- PRIORITY: 70
-- TAGS: ui, config, settings
+- PRIORITY: 60
+- TAGS: config, settings, ui
 
 Tigo can only open the local config in $EDITOR (Alt+C) and reload it (Alt+R). Digo provides an in-app Settings screen with grouped/collapsible fields, search with /, inline validation, save, reset-to-defaults without saving, revert, and external-editor reload.
 

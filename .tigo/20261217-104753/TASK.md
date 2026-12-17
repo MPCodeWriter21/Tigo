@@ -1,8 +1,8 @@
 # Add named color themes with custom theme files
 
 - STATUS: OPEN
-- PRIORITY: 90
-- TAGS: ui, theme, config
+- PRIORITY: 40
+- TAGS: config, theme, ui
 
 Tigo currently hardcodes ANSI colors and only exposes frame_style. Digo centralizes colors in internal/ui/theme (Palette -> Styles) with built-in dark/light palettes and custom TOML palettes loaded from a theme directory.
 
