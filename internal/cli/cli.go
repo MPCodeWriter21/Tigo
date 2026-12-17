@@ -143,6 +143,11 @@ func matchesStatus(t *task.Task, statuses []string) bool {
 	return slices.Contains(statuses, t.Status)
 }
 
+// isTaskOverdue reports whether the task has a due date before now.
+func isTaskOverdue(t *task.Task, now time.Time) bool {
+	return t.DueDateTime != nil && t.DueDateTime.Before(now)
+}
+
 // formatTaskShort formats a task as a compact one-liner.
 func formatTaskShort(t *task.Task) string {
 	due := ""
@@ -858,14 +863,15 @@ func cmdNext(root string, args []string) error {
 		return err
 	}
 
-	// Only include tasks with a due date and matching status
+	// Only include upcoming tasks with a due date and matching status
 	statuses := parseStatusFilter(statusFilter)
+	now := time.Now()
 	var withDue []*task.Task
 	for _, t := range tasks {
 		if !matchesStatus(t, statuses) {
 			continue
 		}
-		if t.DueDateTime == nil {
+		if t.DueDateTime == nil || isTaskOverdue(t, now) {
 			continue
 		}
 		withDue = append(withDue, t)

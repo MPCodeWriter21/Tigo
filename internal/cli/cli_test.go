@@ -1103,3 +1103,78 @@ func TestCmdCreate_HelpAndFlagOrder(t *testing.T) {
 		t.Errorf("expected 2 tasks after valid creates, got %d", len(ids))
 	}
 }
+
+// TestCmdNext_ExcludesOverdue verifies next only returns upcoming tasks.
+func TestCmdNext_ExcludesOverdue(t *testing.T) {
+	root, cfg := setupTest(t)
+
+	overdueID, err := db.CreateNewTask(root, "Overdue", 50, nil, "2020-01-01", "")
+	if err != nil {
+		t.Fatalf("CreateNewTask: %v", err)
+	}
+	futureID, err := db.CreateNewTask(root, "Future", 50, nil, "2099-12-31", "")
+	if err != nil {
+		t.Fatalf("CreateNewTask: %v", err)
+	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	runErr := Run(root, cfg, []string{"next"})
+	w.Close()
+	os.Stdout = stdout
+	if runErr != nil {
+		t.Fatalf("next: %v", runErr)
+	}
+	var buf strings.Builder
+	readBuf := make([]byte, 4096)
+	for {
+		n, err := r.Read(readBuf)
+		if n > 0 {
+			buf.Write(readBuf[:n])
+		}
+		if err != nil {
+			break
+		}
+	}
+	out := buf.String()
+	if !strings.Contains(out, futureID) {
+		t.Errorf("next should return future task %s, got:\n%s", futureID, out)
+	}
+	if strings.Contains(out, overdueID) {
+		t.Errorf("next should not return overdue task %s, got:\n%s", overdueID, out)
+	}
+
+	// Only overdue tasks should report no upcoming tasks.
+	root2, cfg2 := setupTest(t)
+	if _, err := db.CreateNewTask(root2, "Overdue only", 50, nil, "2020-01-01", ""); err != nil {
+		t.Fatalf("CreateNewTask: %v", err)
+	}
+	r, w, err = os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	os.Stdout = w
+	runErr = Run(root2, cfg2, []string{"next"})
+	w.Close()
+	os.Stdout = stdout
+	if runErr != nil {
+		t.Fatalf("next with only overdue: %v", runErr)
+	}
+	buf.Reset()
+	for {
+		n, err := r.Read(readBuf)
+		if n > 0 {
+			buf.Write(readBuf[:n])
+		}
+		if err != nil {
+			break
+		}
+	}
+	if !strings.Contains(buf.String(), "No upcoming tasks") {
+		t.Errorf("expected no upcoming tasks, got:\n%s", buf.String())
+	}
+}
