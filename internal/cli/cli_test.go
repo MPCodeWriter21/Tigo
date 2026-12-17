@@ -1228,3 +1228,45 @@ func TestCmdStats_OverdueExcludesClosed(t *testing.T) {
 		t.Errorf("expected Overdue: 1, got:\n%s", out)
 	}
 }
+
+// TestCmdEdit_ClearDue verifies edit --due "" clears an existing due date.
+func TestCmdEdit_ClearDue(t *testing.T) {
+	root, cfg := setupTest(t)
+	id, err := db.CreateNewTask(root, "Due task", 50, nil, "2030-01-01", "")
+	if err != nil {
+		t.Fatalf("CreateNewTask: %v", err)
+	}
+
+	if err := Run(root, cfg, []string{"edit", id, "--due", ""}); err != nil {
+		t.Fatalf("edit --due empty: %v", err)
+	}
+	parsed, err := task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if parsed.DueDate != "" || parsed.DueDateTime != nil {
+		t.Errorf("due date not cleared: raw=%q parsed=%v", parsed.DueDate, parsed.DueDateTime)
+	}
+	data, err := os.ReadFile(filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if strings.Contains(string(data), "- DUE:") {
+		t.Errorf("TASK.md still contains DUE metadata:\n%s", data)
+	}
+
+	// Invalid non-empty due dates must still fail.
+	if err := Run(root, cfg, []string{"edit", id, "--due", "not-a-date"}); err == nil {
+		t.Errorf("invalid due date should fail")
+	}
+
+	// create --due "" is explicitly rejected.
+	before, _ := db.DiscoverTasks(root)
+	if err := Run(root, cfg, []string{"create", "Bad", "--due", ""}); err == nil {
+		t.Errorf("create --due empty should fail")
+	}
+	after, _ := db.DiscoverTasks(root)
+	if len(after) != len(before) {
+		t.Errorf("failed create added a task")
+	}
+}

@@ -201,6 +201,7 @@ func cmdHelp(args []string) error {
 	case "edit":
 		fmt.Println("Usage: edit <id> [--title <t>] [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>] [--status <open|closed>]")
 		fmt.Println("  Edit an existing task. Only provided fields are changed.")
+		fmt.Println("  Use --due \"\" to clear the due date.")
 		fmt.Println()
 		fmt.Println("Examples:")
 		fmt.Println("  tigo -c edit 20260630-123456 --priority 90 --status closed")
@@ -608,6 +609,13 @@ func cmdEdit(root string, args []string) error {
 				return fmt.Errorf("--due requires a value")
 			}
 			dueDate := args[i+1]
+			if dueDate == "" {
+				t.DueDate = ""
+				t.DueDateTime = nil
+				hasChanges = true
+				i++
+				continue
+			}
 			if utils.ParseDueDateTime(dueDate) == nil {
 				parsed, _, err := utils.ParseRelativeDateTime(dueDate)
 				if err != nil {
