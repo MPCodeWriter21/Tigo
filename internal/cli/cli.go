@@ -166,6 +166,61 @@ func isTaskOverdue(t *task.Task, now time.Time) bool {
 	return t.DueDateTime != nil && t.DueDateTime.Before(now)
 }
 
+// splitTags splits a comma-separated tag list, trimming and dropping empties.
+func splitTags(raw string) []string {
+	var out []string
+	for part := range strings.SplitSeq(raw, ",") {
+		tag := strings.TrimSpace(part)
+		if tag != "" {
+			out = append(out, tag)
+		}
+	}
+	return out
+}
+
+// addTagUnique appends tags not already present (case-insensitively).
+func addTagUnique(existing []string, raw string) []string {
+	for _, tag := range splitTags(raw) {
+		found := false
+		for _, cur := range existing {
+			if strings.EqualFold(cur, tag) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			existing = append(existing, tag)
+		}
+	}
+	return existing
+}
+
+// removeTagsFold removes tags case-insensitively.
+func removeTagsFold(existing []string, raw string) []string {
+	remove := make(map[string]struct{})
+	for _, tag := range splitTags(raw) {
+		remove[strings.ToLower(tag)] = struct{}{}
+	}
+	out := make([]string, 0, len(existing))
+	for _, tag := range existing {
+		if _, drop := remove[strings.ToLower(tag)]; !drop {
+			out = append(out, tag)
+		}
+	}
+	return out
+}
+
+// appendDescriptionParagraph appends text as a new paragraph to description.
+func appendDescriptionParagraph(description, text string) string {
+	if description == "" {
+		return text
+	}
+	if text == "" {
+		return description
+	}
+	return strings.TrimRight(description, "\n") + "\n\n" + text
+}
+
 // formatTaskShort formats a task as a compact one-liner.
 func formatTaskShort(t *task.Task) string {
 	due := ""
@@ -218,8 +273,11 @@ func cmdHelp(args []string) error {
 		fmt.Println("Examples:")
 		fmt.Println("  tigo -c show 20260630-123456")
 	case "edit":
-		fmt.Println("Usage: edit <id> [--title <t>] [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>] [--status <status>]")
+		fmt.Println("Usage: edit <id> [--title <t>] [--priority <n>] [--tags <t1,t2>] [--add-tag <tag>] [--remove-tag <tag>] [--due <date>] [--description <text>] [--description-file <path>] [--append-description <text>] [--status <status>]")
 		fmt.Println("  Edit an existing task. Only provided fields are changed.")
+		fmt.Println("  --tags and --description replace the whole field.")
+		fmt.Println("  --add-tag and --remove-tag change individual tags (comma-separated, repeatable).")
+		fmt.Println("  --append-description adds a paragraph; --description-file reads text from a file.")
 		fmt.Println("  Use --due \"\" to clear the due date.")
 		fmt.Println()
 		fmt.Println("Examples:")
@@ -597,7 +655,7 @@ func cmdShow(root string, args []string, jsonOutput bool) error {
 // cmdEdit handles the 'edit' command.
 func cmdEdit(root string, args []string, jsonOutput bool) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: edit <id> [--title <t>] [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>] [--status <status>]")
+		return fmt.Errorf("usage: edit <id> [--title <t>] [--priority <n>] [--tags <t1,t2>] [--add-tag <tag>] [--remove-tag <tag>] [--due <date>] [--description <text>] [--description-file <path>] [--append-description <text>] [--status <status>]")
 	}
 
 	t, unlock, err := findTaskByIDLocked(root, args[0])
@@ -644,6 +702,20 @@ func cmdEdit(root string, args []string, jsonOutput bool) error {
 			t.Tags = tags
 			hasChanges = true
 			i++
+		case "--add-tag":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--add-tag requires a value")
+			}
+			t.Tags = addTagUnique(t.Tags, args[i+1])
+			hasChanges = true
+			i++
+		case "--remove-tag":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--remove-tag requires a value")
+			}
+			t.Tags = removeTagsFold(t.Tags, args[i+1])
+			hasChanges = true
+			i++
 		case "--due":
 			if i+1 >= len(args) {
 				return fmt.Errorf("--due requires a value")
@@ -672,6 +744,24 @@ func cmdEdit(root string, args []string, jsonOutput bool) error {
 				return fmt.Errorf("--description requires a value")
 			}
 			t.Description = args[i+1]
+			hasChanges = true
+			i++
+		case "--description-file":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--description-file requires a value")
+			}
+			data, err := os.ReadFile(args[i+1])
+			if err != nil {
+				return fmt.Errorf("read description file: %w", err)
+			}
+			t.Description = strings.TrimRight(string(data), "\r\n")
+			hasChanges = true
+			i++
+		case "--append-description":
+			if i+1 >= len(args) {
+				return fmt.Errorf("--append-description requires a value")
+			}
+			t.Description = appendDescriptionParagraph(t.Description, args[i+1])
 			hasChanges = true
 			i++
 		case "--status":

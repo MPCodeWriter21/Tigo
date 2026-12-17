@@ -1678,3 +1678,83 @@ func TestCmdHumanOutputUnchanged(t *testing.T) {
 		t.Errorf("human list output changed: %q", out)
 	}
 }
+
+// TestCmdEditIncremental verifies incremental tag and description edits.
+func TestCmdEditIncremental(t *testing.T) {
+	root, cfg := setupTest(t)
+	id := createTestTask(t, root, "Incremental", 50, []string{"bug", "frontend"})
+	if err := Run(root, cfg, []string{"edit", id, "--description", "First paragraph."}); err != nil {
+		t.Fatalf("set description: %v", err)
+	}
+
+	if err := Run(root, cfg, []string{"edit", id, "--add-tag", "urgent, BUG", "--add-tag", "ui"}); err != nil {
+		t.Fatalf("add tags: %v", err)
+	}
+	parsed, err := task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	wantTags := []string{"bug", "frontend", "urgent", "ui"}
+	if strings.Join(parsed.Tags, ",") != strings.Join(wantTags, ",") {
+		t.Errorf("tags = %v, want %v", parsed.Tags, wantTags)
+	}
+
+	if err := Run(root, cfg, []string{"edit", id, "--remove-tag", "FRONTEND,missing"}); err != nil {
+		t.Fatalf("remove tag: %v", err)
+	}
+	parsed, err = task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if strings.Join(parsed.Tags, ",") != "bug,urgent,ui" {
+		t.Errorf("tags after remove = %v", parsed.Tags)
+	}
+
+	if err := Run(root, cfg, []string{"edit", id, "--append-description", "Second paragraph."}); err != nil {
+		t.Fatalf("append description: %v", err)
+	}
+	parsed, err = task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if parsed.Description != "First paragraph.\n\nSecond paragraph." {
+		t.Errorf("description = %q", parsed.Description)
+	}
+
+	descPath := filepath.Join(t.TempDir(), "desc.txt")
+	if err := os.WriteFile(descPath, []byte("From file.\n"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if err := Run(root, cfg, []string{"edit", id, "--description-file", descPath}); err != nil {
+		t.Fatalf("description-file: %v", err)
+	}
+	parsed, err = task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if parsed.Description != "From file." {
+		t.Errorf("description from file = %q", parsed.Description)
+	}
+
+	if err := Run(root, cfg, []string{"edit", id, "--append-description", "After file."}); err != nil {
+		t.Fatalf("append after file: %v", err)
+	}
+	parsed, err = task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if parsed.Description != "From file.\n\nAfter file." {
+		t.Errorf("description after append = %q", parsed.Description)
+	}
+
+	if err := Run(root, cfg, []string{"edit", id, "--tags", "only"}); err != nil {
+		t.Fatalf("replace tags: %v", err)
+	}
+	parsed, err = task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if strings.Join(parsed.Tags, ",") != "only" {
+		t.Errorf("replacement tags = %v", parsed.Tags)
+	}
+}

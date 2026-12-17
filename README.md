@@ -149,7 +149,8 @@ tigo -c stats                 Show task statistics
 
 Flags like `--status`, `--priority`, `--tags`, `--due`, `--description`, `--sort`,
 `--limit`, `--priority-min`, `--priority-max`, and `--tag` are available on
-applicable commands.
+applicable commands. `edit` also supports `--add-tag`, `--remove-tag`,
+`--append-description`, and `--description-file`.
 Use `tigo -c help <cmd>` for full usage details.
 
 By default status-filtered commands include every status except `CLOSED`,
