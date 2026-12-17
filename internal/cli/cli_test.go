@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -1514,5 +1515,166 @@ func TestCustomStatusCLIDefaults(t *testing.T) {
 		if !strings.Contains(statsOut, want) {
 			t.Errorf("stats missing %q, got:\n%s", want, statsOut)
 		}
+	}
+}
+
+// runCapture executes a CLI command and returns its stdout and error.
+func runCapture(t *testing.T, root string, cfg *config.TigoConfig, args []string) (string, error) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	runErr := Run(root, cfg, args)
+	w.Close()
+	os.Stdout = stdout
+	var buf strings.Builder
+	readBuf := make([]byte, 4096)
+	for {
+		n, err := r.Read(readBuf)
+		if n > 0 {
+			buf.Write(readBuf[:n])
+		}
+		if err != nil {
+			break
+		}
+	}
+	r.Close()
+	return buf.String(), runErr
+}
+
+// TestCmdJSONOutput verifies machine-readable output across commands.
+func TestCmdJSONOutput(t *testing.T) {
+	root, cfg := setupTest(t)
+
+	createOut, err := runCapture(t, root, cfg, []string{"create", "JSON task", "--tags", "a,b", "--due", "2030-01-01", "--description", "Body", "--json"})
+	if err != nil {
+		t.Fatalf("create --json: %v", err)
+	}
+	var created jsonTask
+	if err := json.Unmarshal([]byte(createOut), &created); err != nil {
+		t.Fatalf("create JSON invalid: %v\n%s", err, createOut)
+	}
+	if created.ID == "" || created.Title != "JSON task" || created.Status != "OPEN" || created.Priority != 50 {
+		t.Errorf("unexpected created object: %+v", created)
+	}
+	if len(created.Tags) != 2 || created.Tags[0] != "a" {
+		t.Errorf("unexpected tags: %v", created.Tags)
+	}
+	if created.Due != "2030-01-01" || created.DueRFC3339 == "" {
+		t.Errorf("unexpected due fields: %+v", created)
+	}
+
+	idOut, err := runCapture(t, root, cfg, []string{"create", "ID only", "--print-id"})
+	if err != nil {
+		t.Fatalf("create --print-id: %v", err)
+	}
+	idOnly := strings.TrimSpace(idOut)
+	if !db.IsValidTaskID(idOnly) {
+		t.Errorf("print-id output = %q, want valid ID", idOut)
+	}
+	if strings.Contains(idOut, "Created task") {
+		t.Errorf("print-id output contains prose: %q", idOut)
+	}
+
+	listOut, err := runCapture(t, root, cfg, []string{"list", "--status", "*", "--format", "json"})
+	if err != nil {
+		t.Fatalf("list --format json: %v", err)
+	}
+	var listed []jsonTask
+	if err := json.Unmarshal([]byte(listOut), &listed); err != nil {
+		t.Fatalf("list JSON invalid: %v\n%s", err, listOut)
+	}
+	if len(listed) != 2 {
+		t.Errorf("list JSON len = %d, want 2", len(listed))
+	}
+
+	showOut, err := runCapture(t, root, cfg, []string{"show", created.ID, "--json"})
+	if err != nil {
+		t.Fatalf("show --json: %v", err)
+	}
+	var shown jsonTask
+	if err := json.Unmarshal([]byte(showOut), &shown); err != nil {
+		t.Fatalf("show JSON invalid: %v\n%s", err, showOut)
+	}
+	if shown.Description != "Body" || shown.ID != created.ID {
+		t.Errorf("unexpected show object: %+v", shown)
+	}
+
+	statsOut, err := runCapture(t, root, cfg, []string{"stats", "--json"})
+	if err != nil {
+		t.Fatalf("stats --json: %v", err)
+	}
+	var stats jsonStats
+	if err := json.Unmarshal([]byte(statsOut), &stats); err != nil {
+		t.Fatalf("stats JSON invalid: %v\n%s", err, statsOut)
+	}
+	if stats.Total != 2 || stats.Open != 2 || stats.Closed != 0 {
+		t.Errorf("unexpected stats: %+v", stats)
+	}
+
+	tagsOut, err := runCapture(t, root, cfg, []string{"tags", "--json"})
+	if err != nil {
+		t.Fatalf("tags --json: %v", err)
+	}
+	var tags []jsonTagCount
+	if err := json.Unmarshal([]byte(tagsOut), &tags); err != nil {
+		t.Fatalf("tags JSON invalid: %v\n%s", err, tagsOut)
+	}
+	if len(tags) != 2 {
+		t.Errorf("tags JSON = %+v, want 2 entries", tags)
+	}
+
+	searchOut, err := runCapture(t, root, cfg, []string{"search", "JSON", "--json"})
+	if err != nil {
+		t.Fatalf("search --json: %v", err)
+	}
+	var found []jsonTask
+	if err := json.Unmarshal([]byte(searchOut), &found); err != nil {
+		t.Fatalf("search JSON invalid: %v\n%s", err, searchOut)
+	}
+	if len(found) != 1 || found[0].ID != created.ID {
+		t.Errorf("search JSON = %+v", found)
+	}
+
+	closeOut, err := runCapture(t, root, cfg, []string{"close", created.ID, "--json"})
+	if err != nil {
+		t.Fatalf("close --json: %v", err)
+	}
+	var closed jsonResult
+	if err := json.Unmarshal([]byte(closeOut), &closed); err != nil {
+		t.Fatalf("close JSON invalid: %v\n%s", err, closeOut)
+	}
+	if !closed.OK || closed.Status != "CLOSED" {
+		t.Errorf("close result = %+v", closed)
+	}
+
+	emptyOut, err := runCapture(t, root, cfg, []string{"search", "no-such-task", "--json"})
+	if err != nil {
+		t.Fatalf("search empty --json: %v", err)
+	}
+	if strings.TrimSpace(emptyOut) != "[]" {
+		t.Errorf("empty JSON result = %q, want []", emptyOut)
+	}
+
+	if _, err := runCapture(t, root, cfg, []string{"list", "--format", "yaml"}); err == nil {
+		t.Errorf("unsupported format should fail")
+	}
+}
+
+// TestCmdHumanOutputUnchanged verifies JSON flags do not alter default output.
+func TestCmdHumanOutputUnchanged(t *testing.T) {
+	root, cfg := setupTest(t)
+	if _, err := runCapture(t, root, cfg, []string{"create", "Human task"}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	out, err := runCapture(t, root, cfg, []string{"list"})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if !strings.Contains(out, "Human task") || strings.HasPrefix(strings.TrimSpace(out), "[") {
+		t.Errorf("human list output changed: %q", out)
 	}
 }

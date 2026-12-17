@@ -156,6 +156,9 @@ By default status-filtered commands include every status except `CLOSED`,
 matching the TUI. Use `--status open` to show only `OPEN` tasks, or `--status '*'`
 to include closed tasks as well. Custom statuses are supported by `edit --status`.
 
+Every command accepts `--json` (or `--format json`) to emit one JSON value on
+stdout instead of human text. `create --print-id` prints only the new task ID.
+
 Task Format
 -----------
 

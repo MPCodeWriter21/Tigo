@@ -23,37 +23,40 @@ func Run(root string, cfg *config.TigoConfig, args []string) error {
 	}
 
 	cmd := args[0]
-	cmdArgs := args[1:]
+	cmdArgs, jsonOutput, err := stripJSONFlags(args[1:])
+	if err != nil {
+		return err
+	}
 
 	switch cmd {
 	case "help":
 		return cmdHelp(cmdArgs)
 	case "create":
-		return cmdCreate(root, cfg, cmdArgs)
+		return cmdCreate(root, cfg, cmdArgs, jsonOutput)
 	case "list":
-		return cmdList(root, cfg, cmdArgs)
+		return cmdList(root, cfg, cmdArgs, jsonOutput)
 	case "show":
-		return cmdShow(root, cmdArgs)
+		return cmdShow(root, cmdArgs, jsonOutput)
 	case "edit":
-		return cmdEdit(root, cmdArgs)
+		return cmdEdit(root, cmdArgs, jsonOutput)
 	case "delete":
-		return cmdDelete(root, cmdArgs)
+		return cmdDelete(root, cmdArgs, jsonOutput)
 	case "close":
-		return cmdClose(root, cmdArgs)
+		return cmdClose(root, cmdArgs, jsonOutput)
 	case "open":
-		return cmdOpen(root, cmdArgs)
+		return cmdOpen(root, cmdArgs, jsonOutput)
 	case "tags":
-		return cmdTags(root, cmdArgs)
+		return cmdTags(root, cmdArgs, jsonOutput)
 	case "top":
-		return cmdTop(root, cmdArgs)
+		return cmdTop(root, cmdArgs, jsonOutput)
 	case "next":
-		return cmdNext(root, cmdArgs)
+		return cmdNext(root, cmdArgs, jsonOutput)
 	case "overdue":
-		return cmdOverdue(root, cfg, cmdArgs)
+		return cmdOverdue(root, cfg, cmdArgs, jsonOutput)
 	case "search":
-		return cmdSearch(root, cfg, cmdArgs)
+		return cmdSearch(root, cfg, cmdArgs, jsonOutput)
 	case "stats":
-		return cmdStats(root, cmdArgs)
+		return cmdStats(root, cmdArgs, jsonOutput)
 	default:
 		return fmt.Errorf("unknown command: %q; use 'help' for available commands", cmd)
 	}
@@ -75,6 +78,10 @@ func PrintHelp() {
 	fmt.Println("  overdue                 Show overdue tasks")
 	fmt.Println("  search <query>          Search tasks by title/description/tags")
 	fmt.Println("  stats                   Show task statistics")
+	fmt.Println()
+	fmt.Println("Global output flags (accepted by every command):")
+	fmt.Println("  --json, --format json   Emit machine-readable JSON on stdout")
+	fmt.Println("  --print-id              (create only) Print only the new task ID")
 	fmt.Println()
 	fmt.Println("Use 'help <cmd>' for detailed usage of a specific command.")
 }
@@ -182,8 +189,9 @@ func cmdHelp(args []string) error {
 	cmd := args[0]
 	switch cmd {
 	case "create":
-		fmt.Println("Usage: create <title> [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>]")
+		fmt.Println("Usage: create <title> [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>] [--print-id]")
 		fmt.Println("  Create a new task with the given title and optional attributes.")
+		fmt.Println("  --print-id prints only the new task ID.")
 		fmt.Println()
 		fmt.Println("Examples:")
 		fmt.Println("  tigo -c create \"Fix login bug\"")
@@ -295,12 +303,13 @@ func cmdHelp(args []string) error {
 }
 
 // cmdCreate handles the 'create' command.
-func cmdCreate(root string, cfg *config.TigoConfig, args []string) error {
+func cmdCreate(root string, cfg *config.TigoConfig, args []string, jsonOutput bool) error {
 	title := ""
 	hasTitle := false
 	priority := cfg.DefaultPriority
 	var tags []string
 	var dueDate, description string
+	printID := false
 	positionalOnly := false
 
 	for i := 0; i < len(args); i++ {
@@ -361,6 +370,8 @@ func cmdCreate(root string, cfg *config.TigoConfig, args []string) error {
 				}
 				description = args[i+1]
 				i++
+			case "--print-id":
+				printID = true
 			default:
 				return fmt.Errorf("unknown flag: %q", arg)
 			}
@@ -385,12 +396,23 @@ func cmdCreate(root string, cfg *config.TigoConfig, args []string) error {
 	if err != nil {
 		return err
 	}
+	if jsonOutput {
+		t, err := findTaskByID(root, id)
+		if err != nil {
+			return err
+		}
+		return writeJSON(toJSONTask(t, true))
+	}
+	if printID {
+		fmt.Println(id)
+		return nil
+	}
 	fmt.Printf("Created task %s: %s\n", id, title)
 	return nil
 }
 
 // cmdList handles the 'list' command.
-func cmdList(root string, cfg *config.TigoConfig, args []string) error {
+func cmdList(root string, cfg *config.TigoConfig, args []string, jsonOutput bool) error {
 	statusFilter := ""
 	tagFilter := ""
 	priorityMin := -1
@@ -525,6 +547,9 @@ func cmdList(root string, cfg *config.TigoConfig, args []string) error {
 		filtered = filtered[:limit]
 	}
 
+	if jsonOutput {
+		return writeJSON(toJSONTasks(filtered))
+	}
 	if len(filtered) == 0 {
 		fmt.Println("No tasks found.")
 		return nil
@@ -536,7 +561,7 @@ func cmdList(root string, cfg *config.TigoConfig, args []string) error {
 }
 
 // cmdShow handles the 'show' command.
-func cmdShow(root string, args []string) error {
+func cmdShow(root string, args []string, jsonOutput bool) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: show <id>")
 	}
@@ -544,6 +569,10 @@ func cmdShow(root string, args []string) error {
 	t, err := findTaskByID(root, args[0])
 	if err != nil {
 		return err
+	}
+
+	if jsonOutput {
+		return writeJSON(toJSONTask(t, true))
 	}
 
 	fmt.Printf("ID:          %s\n", t.ID)
@@ -566,7 +595,7 @@ func cmdShow(root string, args []string) error {
 }
 
 // cmdEdit handles the 'edit' command.
-func cmdEdit(root string, args []string) error {
+func cmdEdit(root string, args []string, jsonOutput bool) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: edit <id> [--title <t>] [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>] [--status <status>]")
 	}
@@ -664,12 +693,15 @@ func cmdEdit(root string, args []string) error {
 	if err := task.Serialize(t, filepath.Join(root, t.ID, "TASK.md")); err != nil {
 		return fmt.Errorf("save task: %w", err)
 	}
+	if jsonOutput {
+		return writeJSON(toJSONTask(t, true))
+	}
 	fmt.Printf("Updated task %s\n", t.ID)
 	return nil
 }
 
 // cmdDelete handles the 'delete' command.
-func cmdDelete(root string, args []string) error {
+func cmdDelete(root string, args []string, jsonOutput bool) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: delete <id>")
 	}
@@ -677,12 +709,15 @@ func cmdDelete(root string, args []string) error {
 	if err := db.DeleteTask(root, args[0]); err != nil {
 		return err
 	}
+	if jsonOutput {
+		return writeJSON(jsonResult{ID: args[0], OK: true})
+	}
 	fmt.Printf("Deleted task %s\n", args[0])
 	return nil
 }
 
 // cmdClose handles the 'close' command.
-func cmdClose(root string, args []string) error {
+func cmdClose(root string, args []string, jsonOutput bool) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: close <id>")
 	}
@@ -693,6 +728,9 @@ func cmdClose(root string, args []string) error {
 	}
 	defer unlock()
 	if t.Status == "CLOSED" {
+		if jsonOutput {
+			return writeJSON(jsonResult{ID: t.ID, Status: t.Status, OK: true})
+		}
 		fmt.Printf("Task %s is already closed.\n", t.ID)
 		return nil
 	}
@@ -701,12 +739,15 @@ func cmdClose(root string, args []string) error {
 	if err != nil {
 		return err
 	}
+	if jsonOutput {
+		return writeJSON(jsonResult{ID: t.ID, Status: t.Status, OK: true})
+	}
 	fmt.Printf("Closed task %s\n", t.ID)
 	return nil
 }
 
 // cmdOpen handles the 'open' command.
-func cmdOpen(root string, args []string) error {
+func cmdOpen(root string, args []string, jsonOutput bool) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: open <id>")
 	}
@@ -717,6 +758,9 @@ func cmdOpen(root string, args []string) error {
 	}
 	defer unlock()
 	if t.Status == "OPEN" {
+		if jsonOutput {
+			return writeJSON(jsonResult{ID: t.ID, Status: t.Status, OK: true})
+		}
 		fmt.Printf("Task %s is already open.\n", t.ID)
 		return nil
 	}
@@ -725,12 +769,15 @@ func cmdOpen(root string, args []string) error {
 	if err != nil {
 		return err
 	}
+	if jsonOutput {
+		return writeJSON(jsonResult{ID: t.ID, Status: t.Status, OK: true})
+	}
 	fmt.Printf("Opened task %s\n", t.ID)
 	return nil
 }
 
 // cmdTags handles the 'tags' command.
-func cmdTags(root string, args []string) error {
+func cmdTags(root string, args []string, jsonOutput bool) error {
 	statusFilter := ""
 	sortBy := "count"
 
@@ -794,11 +841,6 @@ func cmdTags(root string, args []string) error {
 		tagCounts[display] = a.count
 	}
 
-	if len(tagCounts) == 0 {
-		fmt.Println("No tags found.")
-		return nil
-	}
-
 	var sortedTags []string
 	if sortBy == "count" {
 		sortedTags = utils.SortedKeysByValue(tagCounts)
@@ -808,6 +850,19 @@ func cmdTags(root string, args []string) error {
 			sortedTags = append(sortedTags, k)
 		}
 		sort.Strings(sortedTags)
+	}
+
+	if jsonOutput {
+		out := make([]jsonTagCount, 0, len(sortedTags))
+		for _, tag := range sortedTags {
+			out = append(out, jsonTagCount{Tag: tag, Count: tagCounts[tag]})
+		}
+		return writeJSON(out)
+	}
+
+	if len(tagCounts) == 0 {
+		fmt.Println("No tags found.")
+		return nil
 	}
 
 	maxTagLen := 0
@@ -824,7 +879,7 @@ func cmdTags(root string, args []string) error {
 }
 
 // cmdTop handles the 'top' command.
-func cmdTop(root string, args []string) error {
+func cmdTop(root string, args []string, jsonOutput bool) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: top <n> [--status <status>]")
 	}
@@ -872,6 +927,10 @@ func cmdTop(root string, args []string) error {
 		n = len(filtered)
 	}
 
+	if jsonOutput {
+		return writeJSON(toJSONTasks(filtered[:n]))
+	}
+
 	if n == 0 {
 		fmt.Println("No tasks found.")
 		return nil
@@ -885,7 +944,7 @@ func cmdTop(root string, args []string) error {
 }
 
 // cmdNext handles the 'next' command.
-func cmdNext(root string, args []string) error {
+func cmdNext(root string, args []string, jsonOutput bool) error {
 	statusFilter := ""
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -918,14 +977,21 @@ func cmdNext(root string, args []string) error {
 		withDue = append(withDue, t)
 	}
 
+	sort.Slice(withDue, func(i, j int) bool {
+		return withDue[i].DueDateTime.Before(*withDue[j].DueDateTime)
+	})
+
+	if jsonOutput {
+		if len(withDue) == 0 {
+			return writeJSON([]jsonTask{})
+		}
+		return writeJSON([]jsonTask{toJSONTask(withDue[0], false)})
+	}
+
 	if len(withDue) == 0 {
 		fmt.Println("No upcoming tasks with due dates.")
 		return nil
 	}
-
-	sort.Slice(withDue, func(i, j int) bool {
-		return withDue[i].DueDateTime.Before(*withDue[j].DueDateTime)
-	})
 
 	fmt.Println("Next task due:")
 	fmt.Printf("  %s\n", formatTaskShort(withDue[0]))
@@ -933,7 +999,7 @@ func cmdNext(root string, args []string) error {
 }
 
 // cmdOverdue handles the 'overdue' command.
-func cmdOverdue(root string, cfg *config.TigoConfig, args []string) error {
+func cmdOverdue(root string, cfg *config.TigoConfig, args []string, jsonOutput bool) error {
 	statusFilter := ""
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
@@ -971,6 +1037,10 @@ func cmdOverdue(root string, cfg *config.TigoConfig, args []string) error {
 		return overdue[i].DueDateTime.Before(*overdue[j].DueDateTime)
 	})
 
+	if jsonOutput {
+		return writeJSON(toJSONTasks(overdue))
+	}
+
 	if len(overdue) == 0 {
 		fmt.Println("No overdue tasks.")
 		return nil
@@ -984,7 +1054,7 @@ func cmdOverdue(root string, cfg *config.TigoConfig, args []string) error {
 }
 
 // cmdSearch handles the 'search' command.
-func cmdSearch(root string, cfg *config.TigoConfig, args []string) error {
+func cmdSearch(root string, cfg *config.TigoConfig, args []string, jsonOutput bool) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: search <query> [--status <status>] [--limit <n>]")
 	}
@@ -1042,6 +1112,9 @@ func cmdSearch(root string, cfg *config.TigoConfig, args []string) error {
 		results = results[:limit]
 	}
 
+	if jsonOutput {
+		return writeJSON(toJSONTasks(results))
+	}
 	if len(results) == 0 {
 		fmt.Println("No matching tasks found.")
 		return nil
@@ -1053,7 +1126,7 @@ func cmdSearch(root string, cfg *config.TigoConfig, args []string) error {
 }
 
 // cmdStats handles the 'stats' command.
-func cmdStats(root string, args []string) error {
+func cmdStats(root string, args []string, jsonOutput bool) error {
 	tasks, err := loadAllTasks(root)
 	if err != nil {
 		return err
@@ -1078,6 +1151,16 @@ func cmdStats(root string, args []string) error {
 		if t.Status != "CLOSED" && isTaskOverdue(t, now) {
 			overdueCount++
 		}
+	}
+
+	if jsonOutput {
+		return writeJSON(jsonStats{
+			Total:   total,
+			Open:    openCount,
+			Closed:  closedCount,
+			Other:   otherCount,
+			Overdue: overdueCount,
+		})
 	}
 
 	fmt.Printf("Total tasks:  %d\n", total)
