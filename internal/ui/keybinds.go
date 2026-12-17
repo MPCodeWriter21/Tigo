@@ -232,10 +232,12 @@ func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
 		closeHelp := func(g *gocui.Gui, v *gocui.View) error {
 			g.DeleteKeybinding("help", gocui.KeyEnter, gocui.ModNone)
 			g.DeleteKeybinding("help", gocui.KeyEsc, gocui.ModNone)
+			g.DeleteKeybinding("help", gocui.MouseLeft, gocui.ModNone)
 			return deleteViewAndSetCurrent(currentView, originalCursor, false)(g, v)
 		}
 		g.SetKeybinding("help", gocui.KeyEnter, gocui.ModNone, closeHelp)
 		g.SetKeybinding("help", gocui.KeyEsc, gocui.ModNone, closeHelp)
+		g.SetKeybinding("help", gocui.MouseLeft, gocui.ModNone, closeHelp)
 	}
 	_, err := g.SetCurrentView("help")
 	return err

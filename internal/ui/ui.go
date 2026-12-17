@@ -76,6 +76,7 @@ func Run(root string, conf *config.TigoConfig) error {
 	if err != nil {
 		return err
 	}
+	g.Mouse = cfg.UI.Mouse
 	ac.g = g
 
 	defer func() { g.Cursor = true }()
@@ -91,6 +92,9 @@ func Run(root string, conf *config.TigoConfig) error {
 	g.SetManagerFunc(layout)
 
 	if err := initKeybindings(g); err != nil {
+		return err
+	}
+	if err := initMouseBindings(g); err != nil {
 		return err
 	}
 
@@ -244,6 +248,16 @@ func resizeTaskDialog(g *gocui.Gui) error {
 }
 
 func resizeDialogs(g *gocui.Gui, maxX, maxY int) error {
+	if taskMenu.Active {
+		width := contextMenuWidth(taskMenu.Items)
+		height := len(taskMenu.Items) + 1
+		x0, y0, x1, y1 := layoutContextMenu(taskMenu.AnchorX, taskMenu.AnchorY, width, height, maxX, maxY)
+		taskMenu.ViewX, taskMenu.ViewY, taskMenu.ViewX1, taskMenu.ViewY1 = x0, y0, x1, y1
+		if _, err := g.SetView("contextMenu", x0, y0, x1, y1, 0); err != nil && err != gocui.ErrUnknownView {
+			return err
+		}
+	}
+
 	if _, err := g.View("taskDialogTitle"); err == nil {
 		resizeTaskDialog(g)
 	}
@@ -512,9 +526,13 @@ func updateViews(g *gocui.Gui) error {
 	if searchView, err := g.View("search"); err == nil {
 		searchView.Title = fmt.Sprintf("/ %s", searchCount)
 	}
-	statusText := fmt.Sprintf(
-		"%s | %s ?: Help | e: Edit | d: Delete %s| H: %s CLOSED | /: Search | c: Commit | \u2193/\u2191 j/k: Navigate | g/G: Top/Bottom",
-		searchCount, gitStatusString(g), spaceKeyText, hKeyText)
+	actionText, chips := buildActionBarText(cfg.UI.Mouse)
+	activeActionChips = chips
+	statusText := fmt.Sprintf("%s | %s", searchCount, actionText)
+	if spaceKeyText != "" {
+		statusText += " | " + strings.TrimSuffix(strings.TrimPrefix(spaceKeyText, "| "), " ")
+	}
+	statusText += fmt.Sprintf(" | H: %s CLOSED | %s", hKeyText, gitStatusString(g))
 	if statusText != statusBarView.Buffer() {
 		statusBarView.Clear()
 		fmt.Fprint(statusBarView, statusText)

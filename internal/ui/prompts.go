@@ -510,7 +510,7 @@ func promptDeleteTask(g *gocui.Gui, v *gocui.View) error {
 			return err
 		}
 		v.Title = " Delete Task? "
-		fmt.Fprintf(v, "Are you sure you want to delete this task? (Enter/Esc)")
+		fmt.Fprintf(v, "Are you sure you want to delete this task? [Enter] Delete  [Esc] Cancel")
 
 		if _, err := g.SetCurrentView("deleteDialog"); err != nil {
 			return err
@@ -708,12 +708,16 @@ func promptMessageBox(g *gocui.Gui, title, message, focusView string, focusCurso
 		v.Editable = false
 		fmt.Fprint(v, message)
 		// We set the keybindings every time and clear them upon closing the message box to ensure that they always take the set the correct focusView and focusCursor values
+		closeBox := deleteViewAndSetCurrent(focusView, focusCursor, true)
 		g.SetKeybinding(
 			"messageBox", gocui.KeyEnter, gocui.ModNone,
-			deleteViewAndSetCurrent(focusView, focusCursor, true))
+			closeBox)
 		g.SetKeybinding(
 			"messageBox", gocui.KeyEsc, gocui.ModNone,
-			deleteViewAndSetCurrent(focusView, focusCursor, true))
+			closeBox)
+		g.SetKeybinding(
+			"messageBox", gocui.MouseLeft, gocui.ModNone,
+			closeBox)
 	}
 	_, err := g.SetCurrentView("messageBox")
 	return err

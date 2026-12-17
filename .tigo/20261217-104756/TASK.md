@@ -1,6 +1,6 @@
 # Add mouse support with action bar and context menu
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 65
 - TAGS: ui, mouse, ux
 

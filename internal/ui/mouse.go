@@ -1,0 +1,584 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/awesome-gocui/gocui"
+)
+
+// actionChip is one clickable bracket in the footer action bar.
+type actionChip struct {
+	Key   string
+	Label string
+	Start int // inclusive rune column in the rendered bar
+	End   int // inclusive rune column in the rendered bar
+}
+
+type actionBarItem struct {
+	Key   string
+	Label string
+	Slug  string
+}
+
+var actionBarItems = []actionBarItem{
+	{"n", "New", "create"},
+	{"e", "Edit", "edit"},
+	{"d", "Delete", "delete"},
+	{"s", "Sort", "sort"},
+	{"/", "Search", "search"},
+	{"?", "Help", "help"},
+}
+
+// buildActionBarText renders the footer hints. When mouse support is enabled
+// every action is a bracketed clickable chip; otherwise plain keyboard hints
+// are shown and no hit zones are returned.
+func buildActionBarText(mouse bool) (string, []actionChip) {
+	var b strings.Builder
+	var chips []actionChip
+	for i, item := range actionBarItems {
+		if i > 0 {
+			b.WriteString(" ")
+		}
+		if mouse {
+			start := len([]rune(b.String()))
+			b.WriteString(fmt.Sprintf("[%s %s]", item.Key, item.Label))
+			end := len([]rune(b.String())) - 1
+			chips = append(chips, actionChip{Key: item.Key, Label: item.Label, Start: start, End: end})
+		} else {
+			b.WriteString(fmt.Sprintf("%s:%s", item.Key, item.Label))
+		}
+	}
+	return b.String(), chips
+}
+
+// hitActionChip returns the chip covering col, if any.
+func hitActionChip(chips []actionChip, col int) (actionChip, bool) {
+	for _, chip := range chips {
+		if col >= chip.Start && col <= chip.End {
+			return chip, true
+		}
+	}
+	return actionChip{}, false
+}
+
+var activeActionChips []actionChip
+
+func runActionBarAction(g *gocui.Gui, v *gocui.View, action string) error {
+	switch action {
+	case "create":
+		return promptCreateTask(g, v)
+	case "edit":
+		return promptEditTask(g, v)
+	case "delete":
+		return promptDeleteTask(g, v)
+	case "sort":
+		return promptSort(g, v)
+	case "search":
+		return promptSearch(g, v)
+	case "help":
+		return promptHelpKeybindings(g, v)
+	default:
+		return nil
+	}
+}
+
+// contextMenuItem is one entry in the right-click context menu.
+type contextMenuItem struct {
+	Label    string
+	Action   func(*gocui.Gui, *gocui.View) error
+	Disabled bool
+	Danger   bool
+}
+
+// taskContextMenuItems builds the task context menu. Undo Delete is kept as a
+// visible disabled entry until a trash entry exists (wired by trash support).
+func taskContextMenuItems() []contextMenuItem {
+	return []contextMenuItem{
+		{Label: "Open", Action: showDetails},
+		{Label: "Edit", Action: promptEditTask},
+		{Label: "Toggle Status", Action: func(g *gocui.Gui, v *gocui.View) error {
+			if err := toggleTaskStatus(g, v); err != nil {
+				return err
+			}
+			return reloadTasks(g, v)
+		}},
+		{Label: "Copy", Action: copyLine},
+		{Label: "Undo Delete", Disabled: true},
+		{Label: "Delete", Action: promptDeleteTask, Danger: true},
+	}
+}
+
+type contextMenuState struct {
+	Active           bool
+	AnchorX, AnchorY int
+	Items            []contextMenuItem
+	Selected         int
+	TaskID           string
+	ViewX, ViewY     int
+	ViewX1, ViewY1   int
+}
+
+var taskMenu contextMenuState
+
+const doubleClickWindow = 400 * time.Millisecond
+
+var (
+	lastTaskClickAt  time.Time
+	lastTaskClickRow int
+)
+
+// layoutContextMenu places a popup at its anchor and clamps it inside the
+// screen edges. width and height are the requested view extents.
+func layoutContextMenu(anchorX, anchorY, width, height, maxX, maxY int) (x0, y0, x1, y1 int) {
+	if width < 4 {
+		width = 4
+	}
+	if height < 3 {
+		height = 3
+	}
+	if maxX < 5 {
+		maxX = 5
+	}
+	if maxY < 4 {
+		maxY = 4
+	}
+	x0 = anchorX
+	y0 = anchorY
+	if x0+width > maxX-1 {
+		x0 = maxX - 1 - width
+	}
+	if y0+height > maxY-1 {
+		y0 = maxY - 1 - height
+	}
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+	x1 = x0 + width
+	y1 = y0 + height
+	if x1 > maxX-1 {
+		x1 = maxX - 1
+	}
+	if y1 > maxY-1 {
+		y1 = maxY - 1
+	}
+	return x0, y0, x1, y1
+}
+
+// isDoubleClick reports whether now is within window of a previous click on
+// the same row.
+func isDoubleClick(now, last time.Time, row, lastRow int, window time.Duration) bool {
+	if last.IsZero() || row != lastRow {
+		return false
+	}
+	d := now.Sub(last)
+	return d >= 0 && d <= window
+}
+
+func contextMenuWidth(items []contextMenuItem) int {
+	maxLabel := 0
+	for _, item := range items {
+		maxLabel = max(maxLabel, len([]rune(item.Label)))
+	}
+	return maxLabel + 6
+}
+
+func openTaskContextMenu(g *gocui.Gui, x, y int) error {
+	if !cfg.UI.Mouse || len(tasks) == 0 || selectedTask < 0 || selectedTask >= len(tasks) {
+		return nil
+	}
+	items := taskContextMenuItems()
+	selected := 0
+	for selected < len(items) && items[selected].Disabled {
+		selected++
+	}
+	if selected >= len(items) {
+		selected = 0
+	}
+	taskMenu = contextMenuState{
+		Active:   true,
+		AnchorX:  x,
+		AnchorY:  y,
+		Items:    items,
+		Selected: selected,
+		TaskID:   tasks[selectedTask].ID,
+	}
+	return renderContextMenu(g)
+}
+
+// refreshContextMenuItems lets other features replace disabled entries (such
+// as Undo Delete) while the menu is being built.
+func renderContextMenu(g *gocui.Gui) error {
+	if !taskMenu.Active {
+		return nil
+	}
+	maxX, maxY := g.Size()
+	width := contextMenuWidth(taskMenu.Items)
+	height := len(taskMenu.Items) + 1
+	x0, y0, x1, y1 := layoutContextMenu(taskMenu.AnchorX, taskMenu.AnchorY, width, height, maxX, maxY)
+	taskMenu.ViewX, taskMenu.ViewY, taskMenu.ViewX1, taskMenu.ViewY1 = x0, y0, x1, y1
+
+	v, err := g.SetView("contextMenu", x0, y0, x1, y1, 0)
+	if err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	v.Title = "Task"
+	v.Wrap = false
+	v.Highlight = false
+	v.Clear()
+	for i, item := range taskMenu.Items {
+		prefix := "  "
+		if i == taskMenu.Selected {
+			prefix = "> "
+		}
+		style := "\x1b[37m"
+		if item.Disabled {
+			style = "\x1b[90m"
+		} else if item.Danger {
+			style = "\x1b[31m"
+		}
+		line := fmt.Sprintf("%s%s%s\x1b[0m", prefix, style, item.Label)
+		if i == taskMenu.Selected {
+			line = "\x1b[7m" + line + "\x1b[27m"
+		}
+		fmt.Fprintln(v, line)
+	}
+	g.SetViewOnTop("contextMenu")
+	if _, err := g.SetCurrentView("contextMenu"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func closeContextMenu(g *gocui.Gui) error {
+	if !taskMenu.Active {
+		return nil
+	}
+	taskMenu.Active = false
+	taskMenu.Items = nil
+	if err := g.DeleteView("contextMenu"); err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	if g.CurrentView() != nil && g.CurrentView().Name() == "contextMenu" {
+		if _, err := g.SetCurrentView("tasks"); err != nil {
+			return err
+		}
+	}
+	return updateViews(g)
+}
+
+func moveContextMenuSelection(delta int) {
+	n := len(taskMenu.Items)
+	if n == 0 {
+		return
+	}
+	idx := taskMenu.Selected
+	for range n {
+		idx = (idx + delta + n) % n
+		if !taskMenu.Items[idx].Disabled {
+			taskMenu.Selected = idx
+			return
+		}
+	}
+}
+
+func contextMenuMove(g *gocui.Gui, delta int) error {
+	if !taskMenu.Active {
+		return nil
+	}
+	moveContextMenuSelection(delta)
+	return renderContextMenu(g)
+}
+
+func contextMenuDown(g *gocui.Gui, _ *gocui.View) error { return contextMenuMove(g, 1) }
+func contextMenuUp(g *gocui.Gui, _ *gocui.View) error   { return contextMenuMove(g, -1) }
+
+func contextMenuExecute(g *gocui.Gui, v *gocui.View) error {
+	if !taskMenu.Active || taskMenu.Selected < 0 || taskMenu.Selected >= len(taskMenu.Items) {
+		return nil
+	}
+	item := taskMenu.Items[taskMenu.Selected]
+	if item.Disabled || item.Action == nil {
+		return nil
+	}
+	if err := closeContextMenu(g); err != nil {
+		return err
+	}
+	return item.Action(g, v)
+}
+
+func contextMenuMouseLeft(g *gocui.Gui, v *gocui.View) error {
+	if !cfg.UI.Mouse || !taskMenu.Active {
+		return nil
+	}
+	_, cy := v.Cursor()
+	_, oy := v.Origin()
+	row := cy + oy
+	if row < 0 || row >= len(taskMenu.Items) {
+		return nil
+	}
+	if taskMenu.Items[row].Disabled {
+		return nil
+	}
+	taskMenu.Selected = row
+	return contextMenuExecute(g, v)
+}
+
+// --- Mouse handlers -------------------------------------------------------
+
+func mouseTasksLeft(g *gocui.Gui, v *gocui.View) error {
+	if !cfg.UI.Mouse {
+		return nil
+	}
+	if taskMenu.Active {
+		return closeContextMenu(g)
+	}
+	_, cy := v.Cursor()
+	_, oy := v.Origin()
+	row := oy + cy
+	if row < 0 || row >= len(tasks) {
+		return nil
+	}
+	if _, err := g.SetCurrentView("tasks"); err != nil {
+		return err
+	}
+
+	now := time.Now()
+	double := isDoubleClick(now, lastTaskClickAt, row, lastTaskClickRow, doubleClickWindow)
+	lastTaskClickAt = now
+	lastTaskClickRow = row
+	setSelectedTask(row)
+	if double {
+		lastTaskClickAt = time.Time{}
+		if err := updateViews(g); err != nil {
+			return err
+		}
+		return promptEditTask(g, v)
+	}
+	return updateViews(g)
+}
+
+func mouseDetailsLeft(g *gocui.Gui, v *gocui.View) error {
+	if !cfg.UI.Mouse {
+		return nil
+	}
+	if taskMenu.Active {
+		return closeContextMenu(g)
+	}
+	if _, err := g.SetCurrentView("details"); err != nil {
+		return err
+	}
+	if err := updateViews(g); err != nil {
+		return err
+	}
+	if currentDetail.type_ != normalDetail {
+		return followDetail(g, v)
+	}
+	return nil
+}
+
+func mouseLogsLeft(g *gocui.Gui, _ *gocui.View) error {
+	if !cfg.UI.Mouse {
+		return nil
+	}
+	if taskMenu.Active {
+		return closeContextMenu(g)
+	}
+	_, err := g.SetCurrentView("logs")
+	return err
+}
+
+func mouseStatusBarLeft(g *gocui.Gui, v *gocui.View) error {
+	if !cfg.UI.Mouse {
+		return nil
+	}
+	if taskMenu.Active {
+		return closeContextMenu(g)
+	}
+	cx, _ := v.Cursor()
+	chip, ok := hitActionChip(activeActionChips, cx)
+	if !ok {
+		return nil
+	}
+	for _, item := range actionBarItems {
+		if item.Key == chip.Key {
+			return runActionBarAction(g, v, item.Slug)
+		}
+	}
+	return nil
+}
+
+func mouseSortLeft(g *gocui.Gui, v *gocui.View) error {
+	if !cfg.UI.Mouse {
+		return nil
+	}
+	if taskMenu.Active {
+		return closeContextMenu(g)
+	}
+	_, cy := v.Cursor()
+	if cy < 0 || cy > 3 {
+		return nil
+	}
+	return submitSort(g, v)
+}
+
+func deleteDialogMouseLeft(g *gocui.Gui, v *gocui.View) error {
+	if !cfg.UI.Mouse {
+		return nil
+	}
+	line, err := v.Line(0)
+	if err != nil {
+		return submitDeleteTask(g, v)
+	}
+	cx, _ := v.Cursor()
+	if idx := strings.Index(line, "[Esc]"); idx >= 0 && cx >= idx {
+		return deleteViewDefault(g, v)
+	}
+	return submitDeleteTask(g, v)
+}
+
+func mouseGlobalLeft(g *gocui.Gui, v *gocui.View) error {
+	if !cfg.UI.Mouse {
+		return nil
+	}
+	if taskMenu.Active && (v == nil || v.Name() != "contextMenu") {
+		return closeContextMenu(g)
+	}
+	return nil
+}
+
+func mouseGlobalRight(g *gocui.Gui, v *gocui.View) error {
+	if !cfg.UI.Mouse || v == nil {
+		return nil
+	}
+	if v.Name() == "contextMenu" {
+		return nil
+	}
+	if taskMenu.Active {
+		if err := closeContextMenu(g); err != nil {
+			return err
+		}
+	}
+	if v.Name() != "tasks" {
+		return nil
+	}
+	_, cy := v.Cursor()
+	_, oy := v.Origin()
+	row := oy + cy
+	if row < 0 || row >= len(tasks) {
+		return nil
+	}
+	if _, err := g.SetCurrentView("tasks"); err != nil {
+		return err
+	}
+	setSelectedTask(row)
+	if err := updateViews(g); err != nil {
+		return err
+	}
+	mx, my := g.MousePosition()
+	return openTaskContextMenu(g, mx, my)
+}
+
+func handleMouseWheel(g *gocui.Gui, v *gocui.View, delta int) error {
+	if !cfg.UI.Mouse || v == nil {
+		return nil
+	}
+	switch v.Name() {
+	case "tasks":
+		if delta < 0 {
+			return tasksUp(g, v)
+		}
+		return tasksDown(g, v)
+	case "details", "logs", "help":
+		var err error
+		if delta < 0 {
+			err = cursorUp(g, v)
+		} else {
+			err = cursorDown(g, v)
+		}
+		if err != nil {
+			return err
+		}
+		return updateViews(g)
+	case "contextMenu":
+		return contextMenuMove(g, delta)
+	}
+	return nil
+}
+
+func mouseWheelUp(g *gocui.Gui, v *gocui.View) error {
+	return handleMouseWheel(g, v, -1)
+}
+
+func mouseWheelDown(g *gocui.Gui, v *gocui.View) error {
+	return handleMouseWheel(g, v, 1)
+}
+
+// initMouseBindings registers mouse handlers. The handlers are no-ops when
+// cfg.UI.Mouse is false, which keeps mouse support fully opt-out.
+func initMouseBindings(g *gocui.Gui) error {
+	bind := func(view string, key any, handler func(*gocui.Gui, *gocui.View) error) error {
+		if err := g.SetKeybinding(view, key, gocui.ModNone, handler); err != nil {
+			return fmt.Errorf("bind mouse %v to view %q: %w", key, view, err)
+		}
+		return nil
+	}
+	if err := bind("tasks", gocui.MouseLeft, mouseTasksLeft); err != nil {
+		return err
+	}
+	if err := bind("details", gocui.MouseLeft, mouseDetailsLeft); err != nil {
+		return err
+	}
+	if err := bind("logs", gocui.MouseLeft, mouseLogsLeft); err != nil {
+		return err
+	}
+	if err := bind("statusBar", gocui.MouseLeft, mouseStatusBarLeft); err != nil {
+		return err
+	}
+	if err := bind("sort", gocui.MouseLeft, mouseSortLeft); err != nil {
+		return err
+	}
+	if err := bind("deleteDialog", gocui.MouseLeft, deleteDialogMouseLeft); err != nil {
+		return err
+	}
+	if err := bind("contextMenu", gocui.MouseLeft, contextMenuMouseLeft); err != nil {
+		return err
+	}
+	if err := bind("contextMenu", gocui.KeyArrowDown, contextMenuDown); err != nil {
+		return err
+	}
+	if err := bind("contextMenu", 'j', contextMenuDown); err != nil {
+		return err
+	}
+	if err := bind("contextMenu", gocui.KeyArrowUp, contextMenuUp); err != nil {
+		return err
+	}
+	if err := bind("contextMenu", 'k', contextMenuUp); err != nil {
+		return err
+	}
+	if err := bind("contextMenu", gocui.KeyEnter, contextMenuExecute); err != nil {
+		return err
+	}
+	if err := bind("contextMenu", gocui.KeyEsc, func(g *gocui.Gui, _ *gocui.View) error {
+		return closeContextMenu(g)
+	}); err != nil {
+		return err
+	}
+	if err := bind("", gocui.MouseLeft, mouseGlobalLeft); err != nil {
+		return err
+	}
+	if err := bind("", gocui.MouseRight, mouseGlobalRight); err != nil {
+		return err
+	}
+	if err := bind("", gocui.MouseWheelUp, mouseWheelUp); err != nil {
+		return err
+	}
+	if err := bind("", gocui.MouseWheelDown, mouseWheelDown); err != nil {
+		return err
+	}
+	return nil
+}

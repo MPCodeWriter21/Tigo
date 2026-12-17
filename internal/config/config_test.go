@@ -335,3 +335,21 @@ show_closed: true`), 0644)
 		}
 	})
 }
+
+func TestLoadConfig_UIMouseSetting(t *testing.T) {
+	if !DefaultConfig().UI.Mouse {
+		t.Fatal("default UI.Mouse = false, want true")
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("ui:\n  mouse: false\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := DefaultConfig()
+	if err := LoadConfigFromPath(path, cfg); err != nil {
+		t.Fatalf("LoadConfigFromPath: %v", err)
+	}
+	if cfg.UI.Mouse {
+		t.Fatal("UI.Mouse = true, want false")
+	}
+}

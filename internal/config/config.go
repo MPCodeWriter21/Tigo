@@ -10,13 +10,19 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// UIConfig contains display and input settings for the TUI.
+type UIConfig struct {
+	Mouse bool `yaml:"mouse"` // true enables mouse support (default true)
+}
+
 type TigoConfig struct {
-	DefaultPriority int    `yaml:"default_priority"`  // 50
-	SortBy          string `yaml:"sort_by"`           // id, priority, due-date, title
-	ShowClosed      bool   `yaml:"show_closed"`       // true or false
-	FrameStyle      string `yaml:"frame_style"`       // round, double, single
-	DueColorEnabled bool   `yaml:"due_color_enabled"` // true or false (default true)
-	TagSortOrder    string `yaml:"tag_sort_order"`    // none, alphabetical, reverse-alphabetical, length, reverse-length
+	DefaultPriority int      `yaml:"default_priority"`  // 50
+	SortBy          string   `yaml:"sort_by"`           // id, priority, due-date, title
+	ShowClosed      bool     `yaml:"show_closed"`       // true or false
+	FrameStyle      string   `yaml:"frame_style"`       // round, double, single
+	DueColorEnabled bool     `yaml:"due_color_enabled"` // true or false (default true)
+	TagSortOrder    string   `yaml:"tag_sort_order"`    // none, alphabetical, reverse-alphabetical, length, reverse-length
+	UI              UIConfig `yaml:"ui"`
 }
 
 // DefaultConfig returns a TigoConfig struct with default values for the Tigo application.
@@ -28,6 +34,9 @@ func DefaultConfig() *TigoConfig {
 		FrameStyle:      "round",
 		DueColorEnabled: true,
 		TagSortOrder:    "none",
+		UI: UIConfig{
+			Mouse: true,
+		},
 	}
 }
 
