@@ -68,6 +68,58 @@ func ResolveRoot() string {
 	return defaultRoot
 }
 
+// hasTaskDirectory reports whether dir directly contains a valid task folder.
+func hasTaskDirectory(dir string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || !IsValidTaskID(entry.Name()) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(dir, entry.Name(), "TASK.md")); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// ResolveExplicitRoot resolves an explicit root argument, --root value, or
+// TIGO_ROOT path. A repository directory containing .tigo resolves to its
+// .tigo store; a path already named .tigo is kept as-is. A directory with no
+// task store is rejected.
+func ResolveExplicitRoot(path string) (string, error) {
+	if path == "" {
+		return "", fmt.Errorf("empty root path")
+	}
+	clean := filepath.Clean(path)
+	info, err := os.Stat(clean)
+	if err != nil {
+		if os.IsNotExist(err) {
+			if filepath.Base(clean) == ".tigo" {
+				return clean, nil
+			}
+			return "", fmt.Errorf("task store not found: %q does not exist", path)
+		}
+		return "", err
+	}
+	if !info.IsDir() {
+		return "", fmt.Errorf("task store path %q is not a directory", path)
+	}
+	if filepath.Base(clean) == ".tigo" {
+		return clean, nil
+	}
+	nested := filepath.Join(clean, ".tigo")
+	if nestedInfo, err := os.Stat(nested); err == nil && nestedInfo.IsDir() {
+		return nested, nil
+	}
+	if hasTaskDirectory(clean) {
+		return clean, nil
+	}
+	return "", fmt.Errorf("%q is not a task store: no .tigo directory found", path)
+}
+
 // Init ensures the root directory exists.
 func Init(root string) error {
 	err := os.MkdirAll(root, 0755)

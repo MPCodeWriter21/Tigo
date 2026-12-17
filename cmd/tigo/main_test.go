@@ -228,3 +228,115 @@ func TestCLIMutatingCommandCreatesStore(t *testing.T) {
 		t.Errorf("task was not created in global store")
 	}
 }
+
+func TestCLIExplicitRepoRootResolvesStore(t *testing.T) {
+	bin := buildTestBinary(t)
+	home := t.TempDir()
+	repo := t.TempDir()
+	store := filepath.Join(repo, ".tigo")
+	if err := os.MkdirAll(store, 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+
+	_, stderr, code := runTigoWithHome(t, bin, t.TempDir(), home, repo, "-c", "create", "Root probe")
+	if code != 0 {
+		t.Fatalf("create via repo root failed: code=%d stderr=%s", code, stderr)
+	}
+	for _, rootArg := range []string{repo, store} {
+		stdout, stderr, code := runTigoWithHome(t, bin, t.TempDir(), home, rootArg, "-c", "list")
+		if code != 0 {
+			t.Fatalf("list via %s failed: code=%d stderr=%s", rootArg, code, stderr)
+		}
+		if !strings.Contains(stdout, "Root probe") {
+			t.Errorf("list via %s missing task: %q", rootArg, stdout)
+		}
+	}
+}
+
+func TestCLIExplicitRootMissingStore(t *testing.T) {
+	bin := buildTestBinary(t)
+	empty := t.TempDir()
+	_, stderr, code := runTigoWithHome(t, bin, t.TempDir(), t.TempDir(), empty, "-c", "list")
+	if code == 0 {
+		t.Fatalf("list with non-store root should exit non-zero")
+	}
+	if !strings.Contains(stderr, "not a task store") {
+		t.Errorf("unexpected stderr: %q", stderr)
+	}
+	entries, err := os.ReadDir(empty)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("missing store root was modified: %v", entries)
+	}
+}
+
+func TestCLIRootFlagAndEnv(t *testing.T) {
+	bin := buildTestBinary(t)
+	home := t.TempDir()
+	repo := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repo, ".tigo"), 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	sub := filepath.Join(repo, "sub")
+	if err := os.MkdirAll(sub, 0755); err != nil {
+		t.Fatalf("MkdirAll sub: %v", err)
+	}
+
+	// --root before -c.
+	if _, stderr, code := runTigoWithHome(t, bin, sub, home, "--root", repo, "-c", "create", "Flag before"); code != 0 {
+		t.Fatalf("--root before -c failed: code=%d stderr=%s", code, stderr)
+	}
+	// --root after -c subcommand arguments.
+	if _, stderr, code := runTigoWithHome(t, bin, sub, home, "-c", "create", "Flag after", "--root", repo); code != 0 {
+		t.Fatalf("--root after -c failed: code=%d stderr=%s", code, stderr)
+	}
+	// TIGO_ROOT environment variable.
+	t.Setenv("TIGO_ROOT", repo)
+	if _, stderr, code := runTigoWithHome(t, bin, sub, home, "-c", "create", "Env root"); code != 0 {
+		t.Fatalf("TIGO_ROOT create failed: code=%d stderr=%s", code, stderr)
+	}
+	t.Setenv("TIGO_ROOT", "")
+
+	stdout, stderr, code := runTigoWithHome(t, bin, sub, home, "-c", "list", "--root", repo)
+	if code != 0 {
+		t.Fatalf("list with --root failed: code=%d stderr=%s", code, stderr)
+	}
+	for _, title := range []string{"Flag before", "Flag after", "Env root"} {
+		if !strings.Contains(stdout, title) {
+			t.Errorf("task %q not found in repo store:\n%s", title, stdout)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(sub, ".tigo")); !os.IsNotExist(err) {
+		t.Errorf("subdirectory store should not have been created")
+	}
+}
+
+func TestCLINestedStoreAndParentOverride(t *testing.T) {
+	bin := buildTestBinary(t)
+	home := t.TempDir()
+	parent := t.TempDir()
+	sub := filepath.Join(parent, "sub")
+	if err := os.MkdirAll(filepath.Join(parent, ".tigo"), 0755); err != nil {
+		t.Fatalf("MkdirAll parent: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(sub, ".tigo"), 0755); err != nil {
+		t.Fatalf("MkdirAll sub: %v", err)
+	}
+	if _, stderr, code := runTigoWithHome(t, bin, parent, home, "-c", "create", "Parent task"); code != 0 {
+		t.Fatalf("create parent: %s", stderr)
+	}
+	if _, stderr, code := runTigoWithHome(t, bin, sub, home, "-c", "create", "Sub task"); code != 0 {
+		t.Fatalf("create sub: %s", stderr)
+	}
+
+	stdout, _, code := runTigoWithHome(t, bin, sub, home, "-c", "list")
+	if code != 0 || !strings.Contains(stdout, "Sub task") || strings.Contains(stdout, "Parent task") {
+		t.Errorf("default in sub should show only sub store, got code=%d:\n%s", code, stdout)
+	}
+	stdout, _, code = runTigoWithHome(t, bin, sub, home, "--root", parent, "-c", "list")
+	if code != 0 || !strings.Contains(stdout, "Parent task") || strings.Contains(stdout, "Sub task") {
+		t.Errorf("--root parent should show only parent store, got code=%d:\n%s", code, stdout)
+	}
+}

@@ -9,11 +9,18 @@ Tigo is a terminal-based TODO/task management program written in Go.
 Tasks are stored as \fBTASK.md\fR files inside timestamped directories,
 making them grep-able, diff-able, and git-friendly.
 .PP
-If a \fIroot\fR directory is provided, Tigo uses it as the task database.
-Otherwise it looks for a \fB.tigo\fR directory in the current working
-directory. If that does not exist, it falls back to
+If a \fIroot\fR directory is provided, Tigo resolves it to its \fB.tigo\fR
+store if it is a repository directory, or uses it directly if it is already
+a \fB.tigo\fR store directory. A path without a task store is rejected.
+Otherwise Tigo walks up from the current working directory looking for a
+\fB.tigo\fR directory. If none exists, it falls back to
 \fB~/.local/share/tigo\fR.
 .SH OPTIONS
+.TP
+.B \-\-root <path>
+Pin the task store root. May be placed anywhere in the arguments. Equivalent
+to passing \fIroot\fR positionally. The \fBTIGO_ROOT\fR environment variable
+provides the same value when the flag is absent.
 .TP
 .B \-h, \-\-help
 Show the help message and exit.

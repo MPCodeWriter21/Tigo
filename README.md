@@ -75,14 +75,20 @@ Usage
 tigo [root]
 
 By default tigo looks for a `.tigo` directory in the current working directory
-and use that as the root directory of tasks. If `.tigo` does not exist, it will
-use `$HOME/.local/share/tigo`.
+or its parent directories and use that as the root directory of tasks. If
+`.tigo` does not exist, it will use `$HOME/.local/share/tigo`.
+
+An explicit root may be a repository directory containing `.tigo` or a `.tigo`
+store directory directly. Paths without a task store are rejected.
 
     -h --help             Show this help and exit
     -v --version          Show the version and exit
+    --root <path>         Pin the task store root (any position in arguments)
     --default-config      Print the default configuration and exit
     --user-config-path    Print the path to the user configuration and exit
     -c <command> [...]    Run a CLI command (use 'help' for available commands)
+
+`TIGO_ROOT` sets the default value for `--root`.
 ```
 
 ### Keybindings (TUI)

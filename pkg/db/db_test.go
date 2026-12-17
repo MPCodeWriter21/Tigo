@@ -697,3 +697,41 @@ func TestResolveRoot_WalksUpFromSubdirectory(t *testing.T) {
 		t.Errorf("ResolveRoot() = %q, want %q", got, want)
 	}
 }
+
+func TestResolveExplicitRoot(t *testing.T) {
+	base := t.TempDir()
+	repo := filepath.Join(base, "repo")
+	store := filepath.Join(repo, ".tigo")
+	if err := os.MkdirAll(store, 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	id, err := CreateNewTask(store, "Task", 50, nil, "", "")
+	if err != nil {
+		t.Fatalf("CreateNewTask: %v", err)
+	}
+
+	got, err := ResolveExplicitRoot(repo)
+	if err != nil || got != store {
+		t.Errorf("ResolveExplicitRoot(repo) = %q, %v; want %q", got, err, store)
+	}
+	got, err = ResolveExplicitRoot(store)
+	if err != nil || got != store {
+		t.Errorf("ResolveExplicitRoot(store) = %q, %v; want %q", got, err, store)
+	}
+	if _, err := os.Stat(filepath.Join(store, id, "TASK.md")); err != nil {
+		t.Errorf("task file missing: %v", err)
+	}
+
+	empty := t.TempDir()
+	if _, err := ResolveExplicitRoot(empty); err == nil {
+		t.Errorf("ResolveExplicitRoot(empty dir) should fail")
+	}
+
+	file := filepath.Join(base, "file.txt")
+	if err := os.WriteFile(file, []byte("x"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	if _, err := ResolveExplicitRoot(file); err == nil {
+		t.Errorf("ResolveExplicitRoot(file) should fail")
+	}
+}
