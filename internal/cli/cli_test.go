@@ -1050,3 +1050,56 @@ func TestReadOnlyCommandsOnMissingRoot(t *testing.T) {
 		t.Errorf("read-only commands created task root %s", root)
 	}
 }
+
+// TestCmdCreate_HelpAndFlagOrder verifies help flags never create tasks and
+// flags may appear before the title.
+func TestCmdCreate_HelpAndFlagOrder(t *testing.T) {
+	root, cfg := setupTest(t)
+
+	for _, args := range [][]string{
+		{"create", "--help"},
+		{"create", "-h"},
+		{"create", "--priority", "80", "Title"},
+		{"create", "--priority", "80"},
+	} {
+		err := Run(root, cfg, args)
+		wantErr := len(args) == 3 // missing title in the last case
+		if wantErr && err == nil {
+			t.Errorf("expected error for %v", args)
+		}
+		if !wantErr && err != nil {
+			t.Errorf("unexpected error for %v: %v", args, err)
+		}
+	}
+	ids, err := db.DiscoverTasks(root)
+	if err != nil {
+		t.Fatalf("DiscoverTasks: %v", err)
+	}
+	if len(ids) != 1 {
+		t.Fatalf("expected only one task created, got %d", len(ids))
+	}
+	parsed, err := task.Parse(ids[0], filepath.Join(root, ids[0], "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if parsed.Title != "Title" || parsed.Priority != 80 {
+		t.Errorf("got title=%q priority=%d, want Title/80", parsed.Title, parsed.Priority)
+	}
+
+	if err := Run(root, cfg, []string{"create", "--", "-dash title"}); err != nil {
+		t.Fatalf("create -- -dash title: %v", err)
+	}
+	if err := Run(root, cfg, []string{"create", "--badflag", "Title"}); err == nil {
+		t.Errorf("unknown leading flag should fail")
+	}
+	if err := Run(root, cfg, []string{"create", "One", "Two"}); err == nil {
+		t.Errorf("multiple titles should fail")
+	}
+	ids, err = db.DiscoverTasks(root)
+	if err != nil {
+		t.Fatalf("DiscoverTasks: %v", err)
+	}
+	if len(ids) != 2 {
+		t.Errorf("expected 2 tasks after valid creates, got %d", len(ids))
+	}
+}

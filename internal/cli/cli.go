@@ -279,65 +279,86 @@ func cmdHelp(args []string) error {
 
 // cmdCreate handles the 'create' command.
 func cmdCreate(root string, cfg *config.TigoConfig, args []string) error {
-	if len(args) == 0 {
-		return fmt.Errorf("usage: create <title> [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>]")
-	}
-
-	title := args[0]
+	title := ""
+	hasTitle := false
 	priority := cfg.DefaultPriority
 	var tags []string
 	var dueDate, description string
+	positionalOnly := false
 
-	for i := 1; i < len(args); i++ {
-		switch args[i] {
-		case "--priority":
-			if i+1 >= len(args) {
-				return fmt.Errorf("--priority requires a value")
-			}
-			p, err := strconv.Atoi(args[i+1])
-			if err != nil {
-				return fmt.Errorf("invalid priority: %q", args[i+1])
-			}
-			if p < 0 {
-				return fmt.Errorf("priority must be non-negative")
-			}
-			priority = p
-			i++
-		case "--tags":
-			if i+1 >= len(args) {
-				return fmt.Errorf("--tags requires a value")
-			}
-			for tag := range strings.SplitSeq(args[i+1], ",") {
-				t := strings.TrimSpace(tag)
-				if t != "" {
-					tags = append(tags, t)
-				}
-			}
-			i++
-		case "--due":
-			if i+1 >= len(args) {
-				return fmt.Errorf("--due requires a value")
-			}
-			dueDate = args[i+1]
-			// Validate the due date is parseable
-			if utils.ParseDueDateTime(dueDate) == nil {
-				// Try relative date parsing
-				parsed, _, err := utils.ParseRelativeDateTime(dueDate)
-				if err != nil {
-					return fmt.Errorf("invalid due date: %q (use YYYY-MM-DD or relative like 'tomorrow', '3 days')", dueDate)
-				}
-				dueDate = parsed
-			}
-			i++
-		case "--description":
-			if i+1 >= len(args) {
-				return fmt.Errorf("--description requires a value")
-			}
-			description = args[i+1]
-			i++
-		default:
-			return fmt.Errorf("unknown flag: %q", args[i])
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+
+		if !positionalOnly && (arg == "-h" || arg == "--help") {
+			return cmdHelp([]string{"create"})
 		}
+		if !positionalOnly && arg == "--" {
+			positionalOnly = true
+			continue
+		}
+
+		if !positionalOnly && strings.HasPrefix(arg, "-") {
+			switch arg {
+			case "--priority":
+				if i+1 >= len(args) {
+					return fmt.Errorf("--priority requires a value")
+				}
+				p, err := strconv.Atoi(args[i+1])
+				if err != nil {
+					return fmt.Errorf("invalid priority: %q", args[i+1])
+				}
+				if p < 0 {
+					return fmt.Errorf("priority must be non-negative")
+				}
+				priority = p
+				i++
+			case "--tags":
+				if i+1 >= len(args) {
+					return fmt.Errorf("--tags requires a value")
+				}
+				for tag := range strings.SplitSeq(args[i+1], ",") {
+					t := strings.TrimSpace(tag)
+					if t != "" {
+						tags = append(tags, t)
+					}
+				}
+				i++
+			case "--due":
+				if i+1 >= len(args) {
+					return fmt.Errorf("--due requires a value")
+				}
+				dueDate = args[i+1]
+				// Validate the due date is parseable
+				if utils.ParseDueDateTime(dueDate) == nil {
+					// Try relative date parsing
+					parsed, _, err := utils.ParseRelativeDateTime(dueDate)
+					if err != nil {
+						return fmt.Errorf("invalid due date: %q (use YYYY-MM-DD or relative like 'tomorrow', '3 days')", dueDate)
+					}
+					dueDate = parsed
+				}
+				i++
+			case "--description":
+				if i+1 >= len(args) {
+					return fmt.Errorf("--description requires a value")
+				}
+				description = args[i+1]
+				i++
+			default:
+				return fmt.Errorf("unknown flag: %q", arg)
+			}
+			continue
+		}
+
+		if hasTitle {
+			return fmt.Errorf("unexpected argument %q: create accepts a single title", arg)
+		}
+		title = arg
+		hasTitle = true
+	}
+
+	if !hasTitle {
+		return fmt.Errorf("usage: create <title> [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>]")
 	}
 
 	if err := db.Init(root); err != nil {
