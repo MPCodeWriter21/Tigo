@@ -51,7 +51,10 @@ func toggleTaskStatus(g *gocui.Gui, v *gocui.View) error {
 	t := tasks[selectedTask]
 	oldStatus := t.Status
 	_, err := db.ToggleStatus(tigoRoot, t)
-	if err == nil && oldStatus != t.Status {
+	if err != nil {
+		return promptMessageBox(g, "Toggle Failed", fmt.Sprintf("\x1b[31mFailed to change task status:\x1b[39m\n%v", err), "", false)
+	}
+	if oldStatus != t.Status {
 		switch t.Status {
 		case "OPEN":
 			trackChange("Open", t.ID, t.Title, "")
@@ -61,7 +64,7 @@ func toggleTaskStatus(g *gocui.Gui, v *gocui.View) error {
 			trackChange("Update", t.ID, t.Title, fmt.Sprintf("Status: %s -> %s", oldStatus, t.Status))
 		}
 	}
-	return err
+	return nil
 }
 
 func cursorDown(g *gocui.Gui, v *gocui.View) error {

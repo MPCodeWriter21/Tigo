@@ -645,7 +645,7 @@ func cmdClose(root string, args []string) error {
 		return nil
 	}
 
-	_, err = db.ToggleStatus(root, t)
+	_, err = db.SetStatus(root, t, "CLOSED")
 	if err != nil {
 		return err
 	}
@@ -668,7 +668,7 @@ func cmdOpen(root string, args []string) error {
 		return nil
 	}
 
-	_, err = db.ToggleStatus(root, t)
+	_, err = db.SetStatus(root, t, "OPEN")
 	if err != nil {
 		return err
 	}

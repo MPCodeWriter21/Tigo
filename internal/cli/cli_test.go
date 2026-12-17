@@ -993,3 +993,37 @@ func TestCmdDescriptionMetadataLines(t *testing.T) {
 		t.Errorf("Description after close = %q, want %q", parsed.Description, desc)
 	}
 }
+
+// TestCmdCloseOpen_CustomStatus verifies close/open work from custom statuses.
+func TestCmdCloseOpen_CustomStatus(t *testing.T) {
+	root, cfg := setupTest(t)
+	id := createTestTask(t, root, "Custom status", 50, nil)
+
+	if err := Run(root, cfg, []string{"edit", id, "--status", "in_progress"}); err != nil {
+		t.Fatalf("edit status: %v", err)
+	}
+	if err := Run(root, cfg, []string{"close", id}); err != nil {
+		t.Fatalf("close from custom status: %v", err)
+	}
+	got, err := task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if got.Status != "CLOSED" {
+		t.Errorf("status after close = %q, want CLOSED", got.Status)
+	}
+
+	if err := Run(root, cfg, []string{"edit", id, "--status", "in_progress"}); err != nil {
+		t.Fatalf("edit status: %v", err)
+	}
+	if err := Run(root, cfg, []string{"open", id}); err != nil {
+		t.Fatalf("open from custom status: %v", err)
+	}
+	got, err = task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if got.Status != "OPEN" {
+		t.Errorf("status after open = %q, want OPEN", got.Status)
+	}
+}

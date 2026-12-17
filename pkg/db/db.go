@@ -174,22 +174,11 @@ func DeleteTask(root, id string) error {
 	return err
 }
 
-// ToggleStatus switches between OPEN and CLOSED status.
-// If current status is something other than OPEN or CLOSED, it will not change it.
-// Returns the new status.
-func ToggleStatus(root string, t *task.Task) (string, error) {
+// SetStatus sets the task status and saves it to disk.
+func SetStatus(root string, t *task.Task, status string) (string, error) {
+	t.Status = status
 	taskMDPath := filepath.Join(root, t.ID, "TASK.md")
 
-	switch t.Status {
-	case "OPEN":
-		t.Status = "CLOSED"
-	case "CLOSED":
-		t.Status = "OPEN"
-	default:
-		return t.Status, fmt.Errorf("unrecognized status: %s", t.Status)
-	}
-
-	// Update the raw lines to reflect the new status
 	err := task.Serialize(t, taskMDPath)
 	if err == nil {
 		var statusText string
@@ -204,4 +193,13 @@ func ToggleStatus(root string, t *task.Task) (string, error) {
 		logs.Append(logs.LevelInfo, "Changed task \x1b[34m%s\x1b[39m status to %s", t.ID, statusText)
 	}
 	return t.Status, err
+}
+
+// ToggleStatus closes any non-closed task and reopens a closed task.
+// Custom workflow statuses are treated as open and transition to CLOSED.
+func ToggleStatus(root string, t *task.Task) (string, error) {
+	if t.Status == "CLOSED" {
+		return SetStatus(root, t, "OPEN")
+	}
+	return SetStatus(root, t, "CLOSED")
 }

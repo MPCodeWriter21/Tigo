@@ -323,12 +323,12 @@ func TestToggleStatus_ClosedToOpen(t *testing.T) {
 	}
 }
 
-func TestToggleStatus_UnrecognizedStatus(t *testing.T) {
+func TestToggleStatus_CustomStatus(t *testing.T) {
 	tempDir := t.TempDir()
 	root := filepath.Join(tempDir, ".tigo")
 	Init(root)
 
-	id, _ := CreateNewTask(root, "Bad Status", 50, nil, "", "")
+	id, _ := CreateNewTask(root, "Custom Status", 50, nil, "", "")
 	taskFile := filepath.Join(root, id, "TASK.md")
 
 	parsed, _ := task.Parse(id, taskFile)
@@ -336,9 +336,41 @@ func TestToggleStatus_UnrecognizedStatus(t *testing.T) {
 	task.Serialize(parsed, taskFile)
 
 	parsed2, _ := task.Parse(id, taskFile)
-	_, err := ToggleStatus(root, parsed2)
-	if err == nil {
-		t.Fatal("expected error for unrecognized status WIP")
+	newStatus, err := ToggleStatus(root, parsed2)
+	if err != nil {
+		t.Fatalf("ToggleStatus from custom status failed: %v", err)
+	}
+	if newStatus != "CLOSED" {
+		t.Errorf("status = %q, want CLOSED", newStatus)
+	}
+}
+
+func TestSetStatus_FromCustomStatus(t *testing.T) {
+	tempDir := t.TempDir()
+	root := filepath.Join(tempDir, ".tigo")
+	Init(root)
+
+	id, _ := CreateNewTask(root, "Custom Status", 50, nil, "", "")
+	taskFile := filepath.Join(root, id, "TASK.md")
+
+	parsed, _ := task.Parse(id, taskFile)
+	parsed.Status = "IN_PROGRESS"
+	task.Serialize(parsed, taskFile)
+
+	parsed2, _ := task.Parse(id, taskFile)
+	if _, err := SetStatus(root, parsed2, "CLOSED"); err != nil {
+		t.Fatalf("SetStatus CLOSED: %v", err)
+	}
+	got, _ := task.Parse(id, taskFile)
+	if got.Status != "CLOSED" {
+		t.Errorf("status = %q, want CLOSED", got.Status)
+	}
+	if _, err := SetStatus(root, got, "OPEN"); err != nil {
+		t.Fatalf("SetStatus OPEN: %v", err)
+	}
+	got, _ = task.Parse(id, taskFile)
+	if got.Status != "OPEN" {
+		t.Errorf("status = %q, want OPEN", got.Status)
 	}
 }
 
