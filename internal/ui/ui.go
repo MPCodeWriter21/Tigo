@@ -19,14 +19,16 @@ import (
 const taskHistoryMax = 256
 
 var (
-	tigoRoot      string
-	tasks         []*task.Task
-	allTasksCount int = 0 // Total number of tasks, including the hidden ones
-	selectedTask  int = 0 // Index of the currently selected task in the tasks slice
-	cfg           *config.TigoConfig
-	searchQuery   searchQueryType
-	currentDetail detail
-	startupErr    error // Non-nil if config loading failed on launch
+	tigoRoot        string
+	tasks           []*task.Task
+	allTasks        []*task.Task     // Cached tasks loaded from disk, before filtering
+	allTasksCount   int          = 0 // Total number of tasks, including the hidden ones
+	selectedTask    int          = 0 // Index of the currently selected task in the tasks slice
+	cfg             *config.TigoConfig
+	searchQuery     searchQueryType
+	lastSearchQuery string // Last non-empty query, recalled with Up in the search prompt
+	currentDetail   detail
+	startupErr      error // Non-nil if config loading failed on launch
 
 	taskHistory struct {
 		entries []string // stack of task IDs visited
@@ -506,9 +508,13 @@ func updateViews(g *gocui.Gui) error {
 	} else {
 		hKeyText = "Show"
 	}
+	searchCount := fmt.Sprintf("Showing %d of %d", len(tasks), allTasksCount)
+	if searchView, err := g.View("search"); err == nil {
+		searchView.Title = fmt.Sprintf("/ %s", searchCount)
+	}
 	statusText := fmt.Sprintf(
-		"%s ?: Help | e: Edit | d: Delete %s| H: %s CLOSED | /: Search | c: Commit | \u2193/\u2191 j/k: Navigate | g/G: Top/Bottom",
-		gitStatusString(g), spaceKeyText, hKeyText)
+		"%s | %s ?: Help | e: Edit | d: Delete %s| H: %s CLOSED | /: Search | c: Commit | \u2193/\u2191 j/k: Navigate | g/G: Top/Bottom",
+		searchCount, gitStatusString(g), spaceKeyText, hKeyText)
 	if statusText != statusBarView.Buffer() {
 		statusBarView.Clear()
 		fmt.Fprint(statusBarView, statusText)
@@ -587,9 +593,7 @@ func toggleShowClosed(g *gocui.Gui, v *gocui.View) error {
 }
 
 func clearSearchQuery(g *gocui.Gui, v *gocui.View) error {
-	searchQuery.value = ""
-	g.DeleteView("search")
-	return reloadTasks(g, v)
+	return clearSearch(g)
 }
 
 func showDetails(g *gocui.Gui, v *gocui.View) error {
@@ -789,6 +793,7 @@ func followDetail(g *gocui.Gui, v *gocui.View) error {
 			type_: tagQuery,
 			value: tag,
 		}
+		lastSearchQuery = tag
 		maxX, maxY := g.Size()
 		searchView, err := g.SetView("search", 0, maxY-4, maxX/3-1, maxY-2, 0)
 		if err != nil && err != gocui.ErrUnknownView {
@@ -798,8 +803,12 @@ func followDetail(g *gocui.Gui, v *gocui.View) error {
 		searchView.Wrap = true
 		searchView.Clear()
 		fmt.Fprint(searchView, tag)
+		searchView.SetCursor(len(tag), 0)
 		g.SetCurrentView("tasks")
-		return reloadTasks(g, v)
+		if err := applyTaskFilters(); err != nil {
+			return err
+		}
+		return updateViews(g)
 	case filePathDetail:
 		// The file path is relative to the current task's directory, so we need to get the current task's directory and join it with the file path.
 		currentTask := tasks[selectedTask]

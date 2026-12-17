@@ -512,60 +512,86 @@ func openConfigFile(g *gocui.Gui, _ *gocui.View) error {
 	return reloadConfig(g, nil)
 }
 
-// loadTasks loads the tasks from the disk and populates tasks slice
+// loadTasks loads every task from disk into the cache and then applies the
+// current search and config filters. Call applyTaskFilters for live updates
+// that only change the visible subset.
 func loadTasks() error {
 	taskIDs, err := db.DiscoverTasks(tigoRoot)
 	if err != nil {
 		return err
 	}
 
-	tasks = make([]*task.Task, 0, len(taskIDs))
-	allTasksCount = 0
-	// Parse each task and filter based on search query and config settings
+	allTasks = make([]*task.Task, 0, len(taskIDs))
 	for _, id := range taskIDs {
 		t, err := task.Parse(id, filepath.Join(tigoRoot, id, "TASK.md"))
 		if err == nil {
-			allTasksCount++
-			// If the search query is a task id, show the task no matter what
-			if utils.IDRegEx.MatchString(searchQuery.value) {
-				if utils.SearchQueryRegEx(searchQuery.value).MatchString(t.ID) {
-					tasks = append(tasks, t)
-					continue
-				}
-			}
+			allTasks = append(allTasks, t)
+		}
+	}
+	allTasksCount = len(allTasks)
+	return applyTaskFilters()
+}
 
-			if !cfg.ShowClosed && t.Status == "CLOSED" {
-				continue
-			}
-			if searchQuery.value != "" {
-				re := utils.SearchQueryRegEx(searchQuery.value)
-				if searchQuery.type_ == tagQuery {
-					tagMatched := false
-					for _, tag := range t.Tags {
-						if re.MatchString(tag) {
-							tagMatched = true
-							break
-						}
-					}
-					if !tagMatched {
-						continue
-					}
-				} else if searchQuery.type_ == normalQuery {
-					if !re.MatchString(t.Title + t.Description + strings.Join(t.Tags, " ")) {
-						continue
-					}
-				} else {
-					panic(fmt.Sprintf("invalid search query type: %v", searchQuery.type_))
-				}
-			}
+// applyTaskFilters rebuilds the visible task list from the cached tasks.
+// It never touches the disk, so it is cheap enough to call on each keystroke.
+func applyTaskFilters() error {
+	if allTasks == nil {
+		return loadTasks()
+	}
+	tasks = make([]*task.Task, 0, len(allTasks))
+	for _, t := range allTasks {
+		if taskMatchesFilters(t, searchQuery, cfg.ShowClosed) {
 			tasks = append(tasks, t)
 		}
 	}
+	if err := sortTaskList(tasks, cfg.SortBy); err != nil {
+		return err
+	}
+	// Ensure selectedTask is within bounds after filtering.
+	selectedTask = max(min(selectedTask, len(tasks)-1), 0)
+	return nil
+}
 
+// taskMatchesFilters reports whether a task should be visible for the given
+// search query and closed-task setting.
+func taskMatchesFilters(t *task.Task, query searchQueryType, showClosed bool) bool {
+	// A query that looks like a task ID always shows that task, even when
+	// closed tasks are hidden.
+	if utils.IDRegEx.MatchString(query.value) &&
+		utils.SearchQueryRegEx(query.value).MatchString(t.ID) {
+		return true
+	}
+	if !showClosed && t.Status == "CLOSED" {
+		return false
+	}
+	if query.value == "" {
+		return true
+	}
+
+	re := utils.SearchQueryRegEx(query.value)
+	switch query.type_ {
+	case tagQuery:
+		for _, tag := range t.Tags {
+			if re.MatchString(tag) {
+				return true
+			}
+		}
+		return false
+	case normalQuery:
+		return re.MatchString(t.Title + t.Description + strings.Join(t.Tags, " "))
+	default:
+		// Unknown query types fall back to normal matching instead of
+		// panicking while the user is typing.
+		return re.MatchString(t.Title + t.Description + strings.Join(t.Tags, " "))
+	}
+}
+
+// sortTaskList sorts tasks using the configured sort option.
+func sortTaskList(list []*task.Task, sortBy string) error {
 	// Ranks tasks by due date, using parsed time when available.
 	// Falls back to ID comparison when both tasks lack a due date.
 	dueDateSorter := func(i, j int) bool {
-		a, b := tasks[i], tasks[j]
+		a, b := list[i], list[j]
 		if a.DueDateTime == nil && b.DueDateTime == nil {
 			if a.DueDate == "" || b.DueDate == "" {
 				return a.ID < b.ID
@@ -584,32 +610,28 @@ func loadTasks() error {
 		return a.DueDate < b.DueDate
 	}
 
-	// Sort tasks based on the configured sort option
-	switch cfg.SortBy {
+	switch sortBy {
 	case "id":
-		sort.Slice(tasks, func(i, j int) bool {
-			return tasks[i].ID < tasks[j].ID
+		sort.Slice(list, func(i, j int) bool {
+			return list[i].ID < list[j].ID
 		})
 	case "priority":
-		sort.Slice(tasks, func(i, j int) bool {
-			if tasks[i].Priority != tasks[j].Priority {
-				return tasks[i].Priority > tasks[j].Priority
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].Priority != list[j].Priority {
+				return list[i].Priority > list[j].Priority
 			}
 			// Fall back to due date sorting if priorities are equal
 			return dueDateSorter(i, j)
 		})
 	case "due-date":
-		sort.Slice(tasks, dueDateSorter)
+		sort.Slice(list, dueDateSorter)
 	case "title":
-		sort.Slice(tasks, func(i, j int) bool {
-			return tasks[i].Title < tasks[j].Title
+		sort.Slice(list, func(i, j int) bool {
+			return list[i].Title < list[j].Title
 		})
 	default:
-		return fmt.Errorf("invalid sort option: %s", cfg.SortBy)
+		return fmt.Errorf("invalid sort option: %s", sortBy)
 	}
-
-	// Ensure selectedTask is within bounds after reloading tasks
-	selectedTask = max(min(selectedTask, len(tasks)-1), 0)
 	return nil
 }
 

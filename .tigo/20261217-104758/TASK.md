@@ -1,6 +1,6 @@
 # Add live search filtering with match counts
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 70
 - TAGS: search, ui, ux
 

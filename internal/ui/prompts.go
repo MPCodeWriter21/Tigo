@@ -10,6 +10,7 @@ import (
 	"github.com/awesome-gocui/gocui"
 
 	"github.com/MPCodeWriter21/Tigo/pkg/db"
+	"github.com/MPCodeWriter21/Tigo/pkg/logs"
 	"github.com/MPCodeWriter21/Tigo/pkg/task"
 	"github.com/MPCodeWriter21/Tigo/pkg/utils"
 )
@@ -544,6 +545,28 @@ func submitDeleteTask(g *gocui.Gui, v *gocui.View) error {
 	return updateViews(g)
 }
 
+// searchEditor extends oneLineEditor with live filtering: every edit updates
+// the visible task list without waiting for Enter.
+func searchEditor(v *gocui.View, key gocui.Key, ch rune, mod gocui.Modifier) {
+	oneLineEditor(v, key, ch, mod)
+	applyLiveSearch(v)
+}
+
+// applyLiveSearch updates the query from the search view buffer and refilters
+// the cached tasks. It is safe to call for every keystroke.
+func applyLiveSearch(v *gocui.View) {
+	query := strings.TrimSpace(v.Buffer())
+	searchQuery = searchQueryType{
+		type_: normalQuery,
+		value: query,
+	}
+	if err := applyTaskFilters(); err != nil {
+		logs.Append(logs.LevelError, "Search failed: %v", err)
+		return
+	}
+	updateViews(ac.g)
+}
+
 func promptSearch(g *gocui.Gui, _ *gocui.View) error {
 	maxX, maxY := g.Size()
 	v, err := g.SetView("search", 0, maxY-4, maxX/3-1, maxY-2, 0)
@@ -556,49 +579,68 @@ func promptSearch(g *gocui.Gui, _ *gocui.View) error {
 	v.Title = "/"
 	v.Wrap = true
 	v.Editable = true
-	v.Editor = gocui.EditorFunc(oneLineEditor)
+	v.Editor = gocui.EditorFunc(searchEditor)
 
 	_, err = g.SetCurrentView("search")
 	return err
 }
 
-func searchClose(g *gocui.Gui, v *gocui.View) error {
-	if searchQuery.value == "" {
-		return deleteViewDefault(g, v)
+// rememberSearchQuery stores the last non-empty query so Up can recall it
+// after Esc clears the search.
+func rememberSearchQuery() {
+	if searchQuery.value != "" {
+		lastSearchQuery = searchQuery.value
 	}
-	v.Clear()
-	fmt.Fprint(v, searchQuery.value)
-	v.SetCursor(len(searchQuery.value), 0)
+}
+
+// clearSearch restores the full task list and removes the search view.
+func clearSearch(g *gocui.Gui) error {
+	rememberSearchQuery()
+	searchQuery = searchQueryType{}
+	if err := applyTaskFilters(); err != nil {
+		return err
+	}
 	g.Cursor = false
+	if err := g.DeleteView("search"); err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
 	if _, err := g.SetCurrentView("tasks"); err != nil {
 		return err
 	}
-	return reloadTasks(g, v)
+	return updateViews(g)
+}
+
+func searchClose(g *gocui.Gui, _ *gocui.View) error {
+	return clearSearch(g)
 }
 
 func submitSearch(g *gocui.Gui, v *gocui.View) error {
 	query := strings.TrimSpace(v.Buffer())
-	v.Clear()
-	fmt.Fprint(v, query)
-	v.SetCursor(len(query), 0)
 	searchQuery = searchQueryType{
 		type_: normalQuery,
 		value: query,
+	}
+	rememberSearchQuery()
+	if err := applyTaskFilters(); err != nil {
+		return err
 	}
 	g.Cursor = false
 
 	if _, err := g.SetCurrentView("tasks"); err != nil {
 		return err
 	}
-	return reloadTasks(g, v)
+	return updateViews(g)
 }
 
 func searchCursorUp(g *gocui.Gui, v *gocui.View) error {
-	if searchQuery.value != "" {
-		v.Clear()
-		fmt.Fprint(v, searchQuery.value)
-		v.SetCursor(len(searchQuery.value), 0)
+	query := lastSearchQuery
+	if query == "" {
+		query = searchQuery.value
 	}
+	v.Clear()
+	fmt.Fprint(v, query)
+	v.SetCursor(len(query), 0)
+	applyLiveSearch(v)
 	return nil
 }
 
