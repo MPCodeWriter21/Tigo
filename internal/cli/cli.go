@@ -1033,7 +1033,7 @@ func cmdStats(root string, args []string) error {
 		case "CLOSED":
 			closedCount++
 		}
-		if t.DueDateTime != nil && t.DueDateTime.Before(now) {
+		if t.Status == "OPEN" && isTaskOverdue(t, now) {
 			overdueCount++
 		}
 	}

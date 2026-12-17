@@ -1178,3 +1178,53 @@ func TestCmdNext_ExcludesOverdue(t *testing.T) {
 		t.Errorf("expected no upcoming tasks, got:\n%s", buf.String())
 	}
 }
+
+// TestCmdStats_OverdueExcludesClosed verifies closed tasks are not overdue.
+func TestCmdStats_OverdueExcludesClosed(t *testing.T) {
+	root, cfg := setupTest(t)
+
+	if _, err := db.CreateNewTask(root, "Open overdue", 50, nil, "2020-01-01", ""); err != nil {
+		t.Fatalf("CreateNewTask: %v", err)
+	}
+	closedID, err := db.CreateNewTask(root, "Closed overdue", 50, nil, "2020-01-01", "")
+	if err != nil {
+		t.Fatalf("CreateNewTask: %v", err)
+	}
+	if err := Run(root, cfg, []string{"close", closedID}); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatalf("pipe: %v", err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	runErr := Run(root, cfg, []string{"stats"})
+	w.Close()
+	os.Stdout = stdout
+	if runErr != nil {
+		t.Fatalf("stats: %v", runErr)
+	}
+	var buf strings.Builder
+	readBuf := make([]byte, 4096)
+	for {
+		n, err := r.Read(readBuf)
+		if n > 0 {
+			buf.Write(readBuf[:n])
+		}
+		if err != nil {
+			break
+		}
+	}
+	out := buf.String()
+	if !strings.Contains(out, "Open:         1") {
+		t.Errorf("expected Open: 1, got:\n%s", out)
+	}
+	if !strings.Contains(out, "Closed:       1") {
+		t.Errorf("expected Closed: 1, got:\n%s", out)
+	}
+	if !strings.Contains(out, "Overdue:      1") {
+		t.Errorf("expected Overdue: 1, got:\n%s", out)
+	}
+}
