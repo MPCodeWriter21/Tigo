@@ -1758,3 +1758,84 @@ func TestCmdEditIncremental(t *testing.T) {
 		t.Errorf("replacement tags = %v", parsed.Tags)
 	}
 }
+
+// writeManualTask creates a task directory with a specific ID and title.
+func writeManualTask(t *testing.T, root, id, title string) {
+	t.Helper()
+	dir := filepath.Join(root, id)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	content := fmt.Sprintf("# %s\n\n- STATUS: OPEN\n- PRIORITY: 50\n", title)
+	if err := os.WriteFile(filepath.Join(dir, "TASK.md"), []byte(content), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+}
+
+// TestCmdSearchAndPartialIDs verifies search matches IDs and partial IDs resolve.
+func TestCmdSearchAndPartialIDs(t *testing.T) {
+	root, cfg := setupTest(t)
+	idA := "20261217-082143"
+	idB := "20261217-091500"
+	writeManualTask(t, root, idA, "Alpha task")
+	writeManualTask(t, root, idB, "Beta task")
+
+	out, err := runCapture(t, root, cfg, []string{"search", idA, "--status", "*"})
+	if err != nil {
+		t.Fatalf("search full ID: %v", err)
+	}
+	if !strings.Contains(out, idA) || strings.Contains(out, idB) {
+		t.Errorf("search full ID output = %q", out)
+	}
+
+	out, err = runCapture(t, root, cfg, []string{"search", "082143", "--status", "*"})
+	if err != nil {
+		t.Fatalf("search suffix: %v", err)
+	}
+	if !strings.Contains(out, idA) || strings.Contains(out, idB) {
+		t.Errorf("search suffix output = %q", out)
+	}
+
+	out, err = runCapture(t, root, cfg, []string{"show", "082143"})
+	if err != nil {
+		t.Fatalf("show suffix: %v", err)
+	}
+	if !strings.Contains(out, "Alpha task") {
+		t.Errorf("show suffix output = %q", out)
+	}
+
+	if _, err := runCapture(t, root, cfg, []string{"show", "20261217-0"}); err == nil {
+		t.Fatalf("ambiguous prefix should fail")
+	} else if !strings.Contains(err.Error(), "ambiguous") || !strings.Contains(err.Error(), idA) || !strings.Contains(err.Error(), idB) {
+		t.Errorf("ambiguous error = %v", err)
+	}
+
+	if err := Run(root, cfg, []string{"edit", "082143", "--priority", "77"}); err != nil {
+		t.Fatalf("edit suffix: %v", err)
+	}
+	parsed, err := task.Parse(idA, filepath.Join(root, idA, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if parsed.Priority != 77 {
+		t.Errorf("priority = %d, want 77", parsed.Priority)
+	}
+
+	if err := Run(root, cfg, []string{"close", "20261217-09"}); err != nil {
+		t.Fatalf("close unique prefix: %v", err)
+	}
+	parsed, err = task.Parse(idB, filepath.Join(root, idB, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if parsed.Status != "CLOSED" {
+		t.Errorf("status = %q, want CLOSED", parsed.Status)
+	}
+
+	if err := Run(root, cfg, []string{"delete", "082143"}); err != nil {
+		t.Fatalf("delete suffix: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, idA)); !os.IsNotExist(err) {
+		t.Errorf("task %s should be deleted", idA)
+	}
+}

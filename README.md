@@ -143,7 +143,7 @@ tigo -c tags                  Show task counts per tag
 tigo -c top <n>               Show top n tasks by priority
 tigo -c next                  Show the next task due
 tigo -c overdue               Show overdue tasks
-tigo -c search <query>        Search tasks by title/description/tags
+tigo -c search <query>        Search tasks by title/description/tags/ID
 tigo -c stats                 Show task statistics
 ```
 

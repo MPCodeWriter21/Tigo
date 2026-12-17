@@ -76,7 +76,7 @@ func PrintHelp() {
 	fmt.Println("  top <n>                 Show top n tasks by priority")
 	fmt.Println("  next                    Show the next task due")
 	fmt.Println("  overdue                 Show overdue tasks")
-	fmt.Println("  search <query>          Search tasks by title/description/tags")
+	fmt.Println("  search <query>          Search tasks by title/description/tags/ID")
 	fmt.Println("  stats                   Show task statistics")
 	fmt.Println()
 	fmt.Println("Global output flags (accepted by every command):")
@@ -106,12 +106,50 @@ func loadAllTasks(root string) ([]*task.Task, error) {
 	return tasks, nil
 }
 
+// resolveTaskID returns id when it is a full valid task ID. Otherwise it
+// matches id against discovered task IDs by unique prefix or suffix.
+func resolveTaskID(root, id string) (string, error) {
+	if id == "" {
+		return "", fmt.Errorf("invalid task ID %q", id)
+	}
+	if db.IsValidTaskID(id) {
+		return id, nil
+	}
+	ids, err := db.DiscoverTasks(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", fmt.Errorf("task %q not found", id)
+		}
+		return "", err
+	}
+	var matches []string
+	for _, candidate := range ids {
+		if !db.IsValidTaskID(candidate) {
+			continue
+		}
+		if strings.HasPrefix(candidate, id) || strings.HasSuffix(candidate, id) {
+			matches = append(matches, candidate)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return "", fmt.Errorf("task %q not found", id)
+	case 1:
+		return matches[0], nil
+	default:
+		sort.Strings(matches)
+		return "", fmt.Errorf("ambiguous task ID %q: matches %s", id, strings.Join(matches, ", "))
+	}
+}
+
 // findTaskByIDLocked acquires the task lock and parses the task.
 // The caller must call the returned unlock function.
 func findTaskByIDLocked(root, id string) (*task.Task, func(), error) {
-	if !db.IsValidTaskID(id) {
-		return nil, nil, fmt.Errorf("invalid task ID %q", id)
+	resolved, err := resolveTaskID(root, id)
+	if err != nil {
+		return nil, nil, err
 	}
+	id = resolved
 	unlock, err := db.LockTask(root, id)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -132,9 +170,11 @@ func findTaskByIDLocked(root, id string) (*task.Task, func(), error) {
 
 // findTaskByID finds a single task by its ID.
 func findTaskByID(root, id string) (*task.Task, error) {
-	if !db.IsValidTaskID(id) {
-		return nil, fmt.Errorf("invalid task ID %q", id)
+	resolved, err := resolveTaskID(root, id)
+	if err != nil {
+		return nil, err
 	}
+	id = resolved
 	taskPath := filepath.Join(root, id, "TASK.md")
 	if _, err := os.Stat(taskPath); os.IsNotExist(err) {
 		return nil, fmt.Errorf("task %q not found", id)
@@ -341,7 +381,7 @@ func cmdHelp(args []string) error {
 		fmt.Println("  tigo -c overdue --status *")
 	case "search":
 		fmt.Println("Usage: search <query> [--status <status>] [--limit <n>]")
-		fmt.Println("  Search tasks by title, description, or tags.")
+		fmt.Println("  Search tasks by title, description, tags, or task ID.")
 		fmt.Println("  --status: open, closed, *, or comma-separated (default: all except closed)")
 		fmt.Println()
 		fmt.Println("Examples:")
@@ -796,13 +836,17 @@ func cmdDelete(root string, args []string, jsonOutput bool) error {
 		return fmt.Errorf("usage: delete <id>")
 	}
 
-	if err := db.DeleteTask(root, args[0]); err != nil {
+	id, err := resolveTaskID(root, args[0])
+	if err != nil {
+		return err
+	}
+	if err := db.DeleteTask(root, id); err != nil {
 		return err
 	}
 	if jsonOutput {
-		return writeJSON(jsonResult{ID: args[0], OK: true})
+		return writeJSON(jsonResult{ID: id, OK: true})
 	}
-	fmt.Printf("Deleted task %s\n", args[0])
+	fmt.Printf("Deleted task %s\n", id)
 	return nil
 }
 
@@ -1187,7 +1231,8 @@ func cmdSearch(root string, cfg *config.TigoConfig, args []string, jsonOutput bo
 		if !matchesStatusFilter(t, statusFilter) {
 			continue
 		}
-		if re.MatchString(t.Title) ||
+		if re.MatchString(t.ID) ||
+			re.MatchString(t.Title) ||
 			re.MatchString(t.Description) ||
 			re.MatchString(strings.Join(t.Tags, " ")) {
 			results = append(results, t)
