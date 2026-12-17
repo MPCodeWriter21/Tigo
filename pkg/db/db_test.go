@@ -538,3 +538,22 @@ func TestToggleStatus_SerializeFailure(t *testing.T) {
 		t.Fatal("expected error when TASK.md is read-only")
 	}
 }
+
+func TestDeleteTask_InvalidID(t *testing.T) {
+	tempDir := t.TempDir()
+	root := filepath.Join(tempDir, ".tigo")
+	Init(root)
+
+	victim := filepath.Join(tempDir, "victim")
+	os.MkdirAll(victim, 0755)
+	os.WriteFile(filepath.Join(victim, "keep.txt"), []byte("keep"), 0644)
+
+	for _, id := range []string{".", "..", "../victim", victim} {
+		if err := DeleteTask(root, id); err == nil {
+			t.Errorf("DeleteTask(%q) should fail", id)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(victim, "keep.txt")); err != nil {
+		t.Errorf("victim should remain: %v", err)
+	}
+}

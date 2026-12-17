@@ -894,3 +894,56 @@ func TestNoSandboxLeak(t *testing.T) {
 		os.Setenv("USERPROFILE", origUserProfile)
 	}
 }
+
+// TestCmdDelete_PathTraversal verifies invalid IDs cannot escape the task root.
+func TestCmdDelete_PathTraversal(t *testing.T) {
+	base := t.TempDir()
+	root := filepath.Join(base, ".tigo")
+	if err := db.Init(root); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	cfg := config.DefaultConfig()
+
+	victim := filepath.Join(base, "victim")
+	if err := os.MkdirAll(victim, 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(victim, "important.txt"), []byte("keep"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	outside := filepath.Join(base, "outside")
+	if err := os.MkdirAll(outside, 0755); err != nil {
+		t.Fatalf("MkdirAll: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(outside, "TASK.md"), []byte("# Secret\n\n- STATUS: OPEN\n- PRIORITY: 50\n\nhi\n"), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+
+	invalidIDs := []string{".", "..", "../victim", outside, "missing"}
+	for _, id := range invalidIDs {
+		if err := Run(root, cfg, []string{"delete", id}); err == nil {
+			t.Errorf("delete %q should fail", id)
+		}
+	}
+
+	if _, err := os.Stat(root); err != nil {
+		t.Errorf("task root should still exist: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(victim, "important.txt")); err != nil {
+		t.Errorf("victim directory should not be deleted: %v", err)
+	}
+	for _, cmd := range []string{"show", "edit"} {
+		if err := Run(root, cfg, []string{cmd, "../outside"}); err == nil {
+			t.Errorf("%s ../outside should fail", cmd)
+		}
+	}
+
+	validID := createTestTask(t, root, "Valid", 50, nil)
+	if err := Run(root, cfg, []string{"delete", validID}); err != nil {
+		t.Errorf("valid delete failed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, validID)); !os.IsNotExist(err) {
+		t.Errorf("valid task directory should be deleted")
+	}
+}

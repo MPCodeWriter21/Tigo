@@ -99,6 +99,9 @@ func loadAllTasks(root string) ([]*task.Task, error) {
 
 // findTaskByID finds a single task by its ID.
 func findTaskByID(root, id string) (*task.Task, error) {
+	if !db.IsValidTaskID(id) {
+		return nil, fmt.Errorf("invalid task ID %q", id)
+	}
 	taskPath := filepath.Join(root, id, "TASK.md")
 	if _, err := os.Stat(taskPath); os.IsNotExist(err) {
 		return nil, fmt.Errorf("task %q not found", id)

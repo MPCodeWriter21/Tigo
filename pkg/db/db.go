@@ -5,12 +5,20 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 
 	"github.com/MPCodeWriter21/Tigo/pkg/git"
 	"github.com/MPCodeWriter21/Tigo/pkg/logs"
 	"github.com/MPCodeWriter21/Tigo/pkg/task"
 )
+
+var taskIDRegex = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}$`)
+
+// IsValidTaskID reports whether id matches the task ID format YYYYMMDD-HHmmss.
+func IsValidTaskID(id string) bool {
+	return taskIDRegex.MatchString(id)
+}
 
 func ResolveDefaultRoot() (string, error) {
 	homeDir, err := os.UserHomeDir()
@@ -129,8 +137,12 @@ func DiscoverTasks(root string) ([]string, error) {
 
 // DeleteTask removes the task directory and all its contents.
 func DeleteTask(root, id string) error {
+	if !IsValidTaskID(id) {
+		return fmt.Errorf("invalid task ID %q", id)
+	}
 	taskDir := filepath.Join(root, id)
-	if _, err := os.Stat(taskDir); os.IsNotExist(err) {
+	taskMD := filepath.Join(taskDir, "TASK.md")
+	if _, err := os.Stat(taskMD); os.IsNotExist(err) {
 		return fmt.Errorf("task with ID %s does not exist", id)
 	}
 
