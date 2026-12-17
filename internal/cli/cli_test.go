@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/MPCodeWriter21/Tigo/internal/config"
@@ -1335,6 +1336,95 @@ func TestCmdTags_CaseInsensitive(t *testing.T) {
 	for _, id := range []string{idA, idB, idC} {
 		if !strings.Contains(listOut, id) {
 			t.Errorf("list --tag bug missing task %s:\n%s", id, listOut)
+		}
+	}
+}
+
+// TestCmdConcurrentUpdates verifies concurrent edits do not lose each other's changes.
+func TestCmdConcurrentUpdates(t *testing.T) {
+	for round := 0; round < 5; round++ {
+		root, cfg := setupTest(t)
+		id, err := db.CreateNewTask(root, "Race task", 50, []string{"race"}, "", "orig")
+		if err != nil {
+			t.Fatalf("CreateNewTask: %v", err)
+		}
+
+		var wg sync.WaitGroup
+		errs := make(chan error, 2)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if err := Run(root, cfg, []string{"edit", id, "--title", "Title 1"}); err != nil {
+				errs <- err
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if err := Run(root, cfg, []string{"edit", id, "--priority", "61"}); err != nil {
+				errs <- err
+			}
+		}()
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatalf("round %d: %v", round, err)
+		}
+
+		parsed, err := task.Parse(id, filepath.Join(root, id, "TASK.md"))
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if parsed.Title != "Title 1" || parsed.Priority != 61 {
+			t.Fatalf("round %d lost update: title=%q priority=%d", round, parsed.Title, parsed.Priority)
+		}
+	}
+}
+
+// TestCmdConcurrentEditAndClose verifies edit and close preserve both changes.
+func TestCmdConcurrentEditAndClose(t *testing.T) {
+	for round := 0; round < 5; round++ {
+		root, cfg := setupTest(t)
+		id, err := db.CreateNewTask(root, "Race close", 50, nil, "", "orig")
+		if err != nil {
+			t.Fatalf("CreateNewTask: %v", err)
+		}
+
+		var wg sync.WaitGroup
+		errs := make(chan error, 2)
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			if err := Run(root, cfg, []string{"edit", id, "--title", "Edited"}); err != nil {
+				errs <- err
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			if err := Run(root, cfg, []string{"close", id}); err != nil {
+				errs <- err
+			}
+		}()
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatalf("round %d: %v", round, err)
+		}
+
+		parsed, err := task.Parse(id, filepath.Join(root, id, "TASK.md"))
+		if err != nil {
+			t.Fatalf("Parse: %v", err)
+		}
+		if parsed.Title != "Edited" || parsed.Status != "CLOSED" {
+			t.Fatalf("round %d lost update: title=%q status=%q", round, parsed.Title, parsed.Status)
+		}
+		entries, err := os.ReadDir(filepath.Join(root, id))
+		if err != nil {
+			t.Fatalf("ReadDir: %v", err)
+		}
+		for _, e := range entries {
+			if e.Name() != "TASK.md" {
+				t.Errorf("leftover file %q in task directory", e.Name())
+			}
 		}
 	}
 }

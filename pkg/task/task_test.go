@@ -181,3 +181,36 @@ func TestParse_DescriptionWithoutBlankLine(t *testing.T) {
 		t.Errorf("Description = %q, want %q", parsed.Description, want)
 	}
 }
+
+func TestSerialize_AtomicReplaceLeavesNoTempFiles(t *testing.T) {
+	tempDir := t.TempDir()
+	filePath := filepath.Join(tempDir, "TASK.md")
+
+	initial := "# Task\n\n- STATUS: OPEN\n- PRIORITY: 50\n\nOld description"
+	if err := os.WriteFile(filePath, []byte(initial), 0644); err != nil {
+		t.Fatalf("WriteFile: %v", err)
+	}
+	parsed, err := Parse("123", filePath)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	parsed.Title = "Updated"
+	if err := Serialize(parsed, filePath); err != nil {
+		t.Fatalf("Serialize: %v", err)
+	}
+
+	entries, err := os.ReadDir(tempDir)
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "TASK.md" {
+		t.Errorf("unexpected files after atomic serialize: %v", entries)
+	}
+	reparsed, err := Parse("123", filePath)
+	if err != nil {
+		t.Fatalf("re-Parse: %v", err)
+	}
+	if reparsed.Title != "Updated" {
+		t.Errorf("Title = %q, want Updated", reparsed.Title)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -156,7 +157,43 @@ func Serialize(t *Task, filePath string) error {
 		newLines = append(newLines, "")
 	}
 
-	return os.WriteFile(filePath, []byte(strings.Join(newLines, "\n")), 0644)
+	data := []byte(strings.Join(newLines, "\n"))
+
+	// Keep the previous behavior for read-only task files: fail instead of
+	// silently replacing them through a directory rename.
+	if _, err := os.Stat(filePath); err == nil {
+		f, err := os.OpenFile(filePath, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		f.Close()
+	}
+
+	// Write to a temporary file in the same directory, then atomically replace
+	// TASK.md so readers never observe a partially written file.
+	tmp, err := os.CreateTemp(filepath.Dir(filePath), ".TASK.md-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, filePath)
 }
 
 // Validate checks if the Task has valid fields (e.g. non-empty title, valid status).

@@ -175,6 +175,35 @@ func DiscoverTasks(root string) ([]string, error) {
 	return taskIDs, nil
 }
 
+// LockTask acquires an exclusive per-task lock for a read-modify-write cycle.
+// The returned function releases the lock and must always be called.
+func LockTask(root, id string) (func(), error) {
+	taskDir := filepath.Join(root, id)
+	info, err := os.Stat(taskDir)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("task path %s is not a directory", taskDir)
+	}
+	lockPath := filepath.Join(taskDir, ".task.lock")
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		if err == nil {
+			f.Close()
+			return func() { os.Remove(lockPath) }, nil
+		}
+		if !os.IsExist(err) {
+			return nil, err
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("timed out waiting for task %s lock", id)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // DeleteTask removes the task directory and all its contents.
 func DeleteTask(root, id string) error {
 	if !IsValidTaskID(id) {
@@ -185,8 +214,13 @@ func DeleteTask(root, id string) error {
 	if _, err := os.Stat(taskMD); os.IsNotExist(err) {
 		return fmt.Errorf("task with ID %s does not exist", id)
 	}
+	unlock, err := LockTask(root, id)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 
-	err := os.RemoveAll(taskDir)
+	err = os.RemoveAll(taskDir)
 	if err == nil {
 		logs.Append(logs.LevelInfo, "\x1b[31mDeleted\x1b[39m task \x1b[34m%s\x1b[39m", id)
 	}

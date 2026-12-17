@@ -100,6 +100,30 @@ func loadAllTasks(root string) ([]*task.Task, error) {
 	return tasks, nil
 }
 
+// findTaskByIDLocked acquires the task lock and parses the task.
+// The caller must call the returned unlock function.
+func findTaskByIDLocked(root, id string) (*task.Task, func(), error) {
+	if !db.IsValidTaskID(id) {
+		return nil, nil, fmt.Errorf("invalid task ID %q", id)
+	}
+	unlock, err := db.LockTask(root, id)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil, fmt.Errorf("task %q not found", id)
+		}
+		return nil, nil, err
+	}
+	t, err := task.Parse(id, filepath.Join(root, id, "TASK.md"))
+	if err != nil {
+		unlock()
+		if os.IsNotExist(err) {
+			return nil, nil, fmt.Errorf("task %q not found", id)
+		}
+		return nil, nil, err
+	}
+	return t, unlock, nil
+}
+
 // findTaskByID finds a single task by its ID.
 func findTaskByID(root, id string) (*task.Task, error) {
 	if !db.IsValidTaskID(id) {
@@ -561,10 +585,11 @@ func cmdEdit(root string, args []string) error {
 		return fmt.Errorf("usage: edit <id> [--title <t>] [--priority <n>] [--tags <t1,t2>] [--due <date>] [--description <text>] [--status <open|closed>]")
 	}
 
-	t, err := findTaskByID(root, args[0])
+	t, unlock, err := findTaskByIDLocked(root, args[0])
 	if err != nil {
 		return err
 	}
+	defer unlock()
 
 	hasChanges := false
 	for i := 1; i < len(args); i++ {
@@ -676,10 +701,11 @@ func cmdClose(root string, args []string) error {
 		return fmt.Errorf("usage: close <id>")
 	}
 
-	t, err := findTaskByID(root, args[0])
+	t, unlock, err := findTaskByIDLocked(root, args[0])
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	if t.Status == "CLOSED" {
 		fmt.Printf("Task %s is already closed.\n", t.ID)
 		return nil
@@ -699,10 +725,11 @@ func cmdOpen(root string, args []string) error {
 		return fmt.Errorf("usage: open <id>")
 	}
 
-	t, err := findTaskByID(root, args[0])
+	t, unlock, err := findTaskByIDLocked(root, args[0])
 	if err != nil {
 		return err
 	}
+	defer unlock()
 	if t.Status == "OPEN" {
 		fmt.Printf("Task %s is already open.\n", t.ID)
 		return nil
