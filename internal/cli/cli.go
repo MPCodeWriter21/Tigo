@@ -749,14 +749,37 @@ func cmdTags(root string, args []string) error {
 	}
 
 	statuses := parseStatusFilter(statusFilter)
-	tagCounts := make(map[string]int)
+	type tagAggregate struct {
+		count     int
+		spellings map[string]int
+	}
+	aggregates := make(map[string]*tagAggregate)
 	for _, t := range tasks {
 		if !matchesStatus(t, statuses) {
 			continue
 		}
 		for _, tag := range t.Tags {
-			tagCounts[tag]++
+			key := strings.ToLower(tag)
+			a := aggregates[key]
+			if a == nil {
+				a = &tagAggregate{spellings: make(map[string]int)}
+				aggregates[key] = a
+			}
+			a.count++
+			a.spellings[tag]++
 		}
+	}
+	tagCounts := make(map[string]int, len(aggregates))
+	for _, a := range aggregates {
+		display := ""
+		bestCount := -1
+		for spelling, count := range a.spellings {
+			if count > bestCount || (count == bestCount && spelling < display) {
+				display = spelling
+				bestCount = count
+			}
+		}
+		tagCounts[display] = a.count
 	}
 
 	if len(tagCounts) == 0 {

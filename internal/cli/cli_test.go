@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -1268,5 +1269,72 @@ func TestCmdEdit_ClearDue(t *testing.T) {
 	after, _ := db.DiscoverTasks(root)
 	if len(after) != len(before) {
 		t.Errorf("failed create added a task")
+	}
+}
+
+// TestCmdTags_CaseInsensitive verifies tag counts aggregate across cases.
+func TestCmdTags_CaseInsensitive(t *testing.T) {
+	root, cfg := setupTest(t)
+
+	idA := createTestTask(t, root, "A", 50, []string{"Bug", "ui"})
+	idB := createTestTask(t, root, "B", 50, []string{"bug", "UI"})
+	idC := createTestTask(t, root, "C", 50, []string{"Bug"})
+
+	capture := func(args []string) string {
+		t.Helper()
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatalf("pipe: %v", err)
+		}
+		stdout := os.Stdout
+		os.Stdout = w
+		runErr := Run(root, cfg, args)
+		w.Close()
+		os.Stdout = stdout
+		if runErr != nil {
+			t.Fatalf("%v: %v", args, runErr)
+		}
+		var buf strings.Builder
+		readBuf := make([]byte, 4096)
+		for {
+			n, err := r.Read(readBuf)
+			if n > 0 {
+				buf.Write(readBuf[:n])
+			}
+			if err != nil {
+				break
+			}
+		}
+		return buf.String()
+	}
+
+	tagsOut := capture([]string{"tags", "--status", "*"})
+	counts := make(map[string]int)
+	for _, line := range strings.Split(strings.TrimSpace(tagsOut), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			t.Fatalf("unexpected tags line %q", line)
+		}
+		var n int
+		if _, err := fmt.Sscanf(fields[1], "%d", &n); err != nil {
+			t.Fatalf("parse count in %q: %v", line, err)
+		}
+		counts[fields[0]] = n
+	}
+	if counts["Bug"] != 3 {
+		t.Errorf("Bug count = %d, want 3; output:\n%s", counts["Bug"], tagsOut)
+	}
+	if counts["UI"] != 2 {
+		t.Errorf("UI count = %d, want 2; output:\n%s", counts["UI"], tagsOut)
+	}
+	if len(counts) != 2 {
+		t.Errorf("expected 2 unique tags, got %v; output:\n%s", counts, tagsOut)
+	}
+
+	listOut := capture([]string{"list", "--status", "*", "--tag", "bug"})
+	for _, id := range []string{idA, idB, idC} {
+		if !strings.Contains(listOut, id) {
+			t.Errorf("list --tag bug missing task %s:\n%s", id, listOut)
+		}
 	}
 }
