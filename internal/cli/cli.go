@@ -218,6 +218,12 @@ func splitTags(raw string) []string {
 	return out
 }
 
+// normalizeTags trims, drops empties, and deduplicates tags
+// case-insensitively while preserving first-seen spelling and order.
+func normalizeTags(raw string) []string {
+	return addTagUnique(nil, raw)
+}
+
 // addTagUnique appends tags not already present (case-insensitively).
 func addTagUnique(existing []string, raw string) []string {
 	for _, tag := range splitTags(raw) {
@@ -440,12 +446,7 @@ func cmdCreate(root string, cfg *config.TigoConfig, args []string, jsonOutput bo
 				if i+1 >= len(args) {
 					return fmt.Errorf("--tags requires a value")
 				}
-				for tag := range strings.SplitSeq(args[i+1], ",") {
-					t := strings.TrimSpace(tag)
-					if t != "" {
-						tags = append(tags, t)
-					}
-				}
+				tags = addTagUnique(tags, args[i+1])
 				i++
 			case "--due":
 				if i+1 >= len(args) {
@@ -732,14 +733,7 @@ func cmdEdit(root string, args []string, jsonOutput bool) error {
 			if i+1 >= len(args) {
 				return fmt.Errorf("--tags requires a value")
 			}
-			var tags []string
-			for _, tag := range strings.Split(args[i+1], ",") {
-				tr := strings.TrimSpace(tag)
-				if tr != "" {
-					tags = append(tags, tr)
-				}
-			}
-			t.Tags = tags
+			t.Tags = normalizeTags(args[i+1])
 			hasChanges = true
 			i++
 		case "--add-tag":

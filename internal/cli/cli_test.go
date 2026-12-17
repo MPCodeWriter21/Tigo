@@ -1839,3 +1839,75 @@ func TestCmdSearchAndPartialIDs(t *testing.T) {
 		t.Errorf("task %s should be deleted", idA)
 	}
 }
+
+// TestDuplicateTagsNormalized verifies tags are deduplicated on input and counted once.
+func TestDuplicateTagsNormalized(t *testing.T) {
+	root, cfg := setupTest(t)
+
+	// create --json
+	createOut, err := runCapture(t, root, cfg, []string{"create", "Dup tags", "--tags", "dup,dup,Dup,other", "--json"})
+	if err != nil {
+		t.Fatalf("create --json: %v", err)
+	}
+	var created jsonTask
+	if err := json.Unmarshal([]byte(createOut), &created); err != nil {
+		t.Fatalf("create JSON: %v", err)
+	}
+	if strings.Join(created.Tags, ",") != "dup,other" {
+		t.Errorf("created tags = %v, want [dup other]", created.Tags)
+	}
+
+	// A second task with a case variant should count once for the same tag.
+	if err := Run(root, cfg, []string{"create", "Second", "--tags", "DUP"}); err != nil {
+		t.Fatalf("create second: %v", err)
+	}
+
+	tagsOut, err := runCapture(t, root, cfg, []string{"tags", "--status", "*", "--json"})
+	if err != nil {
+		t.Fatalf("tags --json: %v", err)
+	}
+	var counts []jsonTagCount
+	if err := json.Unmarshal([]byte(tagsOut), &counts); err != nil {
+		t.Fatalf("tags JSON: %v", err)
+	}
+	if len(counts) != 2 {
+		t.Fatalf("tag counts = %+v, want 2 unique tags", counts)
+	}
+	for _, c := range counts {
+		switch strings.ToLower(c.Tag) {
+		case "dup":
+			if c.Count != 2 {
+				t.Errorf("dup count = %d, want 2", c.Count)
+			}
+		case "other":
+			if c.Count != 1 {
+				t.Errorf("other count = %d, want 1", c.Count)
+			}
+		default:
+			t.Errorf("unexpected tag %q", c.Tag)
+		}
+	}
+
+	// edit --tags replacement deduplicates case-insensitively, preserving first spelling.
+	if err := Run(root, cfg, []string{"edit", created.ID, "--tags", "Dup,dup,Other,OTHER"}); err != nil {
+		t.Fatalf("edit --tags: %v", err)
+	}
+	parsed, err := task.Parse(created.ID, filepath.Join(root, created.ID, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if strings.Join(parsed.Tags, ",") != "Dup,Other" {
+		t.Errorf("edited tags = %v, want [Dup Other]", parsed.Tags)
+	}
+
+	if err := Run(root, cfg, []string{"edit", created.ID, "--add-tag", "dup,dup,Other,new"}); err != nil {
+		t.Fatalf("edit --add-tag: %v", err)
+	}
+	parsed, err = task.Parse(created.ID, filepath.Join(root, created.ID, "TASK.md"))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	if strings.Join(parsed.Tags, ",") != "Dup,Other,new" {
+		t.Errorf("tags after add = %v, want [Dup Other new]", parsed.Tags)
+	}
+}
