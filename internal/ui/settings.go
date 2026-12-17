@@ -1,0 +1,528 @@
+package ui
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"github.com/awesome-gocui/gocui"
+
+	"github.com/MPCodeWriter21/Tigo/internal/config"
+	"github.com/MPCodeWriter21/Tigo/pkg/logs"
+	"github.com/MPCodeWriter21/Tigo/pkg/utils"
+)
+
+type settingsStateType struct {
+	Active     bool
+	Saved      *config.TigoConfig
+	Working    *config.TigoConfig
+	Selected   int
+	Search     string
+	Collapsed  map[string]bool
+	EditingKey string
+	InputMode  string // "edit" or "search"
+	Message    string
+	IsError    bool
+}
+
+type settingsRow struct {
+	Header   bool
+	Group    string
+	Spec     config.SettingSpec
+	Value    string
+	ReadOnly bool
+}
+
+var settingsState = settingsStateType{Collapsed: map[string]bool{}}
+
+var settingsGroupOrder = []string{"General", "Appearance", "Input", "Keys"}
+
+// keymapSummaryText is refreshed by initKeybindings so settings can show a
+// summary without referencing the bindings slice during package init.
+var keymapSummaryText = "Press ? to view effective shortcuts"
+
+// keymapSummary returns a compact description of the active tasks shortcuts.
+func keymapSummary() string {
+	return keymapSummaryText
+}
+
+func settingsVisibleRows() []settingsRow {
+	query := strings.ToLower(strings.TrimSpace(settingsState.Search))
+	rows := make([]settingsRow, 0, len(config.SettingSpecs())+4)
+	for _, group := range settingsGroupOrder {
+		var entries []settingsRow
+		for _, spec := range config.SettingSpecs() {
+			if spec.Group != group {
+				continue
+			}
+			value, _ := config.GetSetting(settingsState.Working, spec.Key)
+			if query != "" && !strings.Contains(strings.ToLower(spec.Label+" "+spec.Key+" "+value+" "+group), query) {
+				continue
+			}
+			entries = append(entries, settingsRow{Spec: spec, Value: value})
+		}
+		if group == "Keys" {
+			value := keymapSummary()
+			if query == "" || strings.Contains(strings.ToLower("keymap keys shortcuts "+value), query) {
+				entries = append(entries, settingsRow{
+					Spec:     config.SettingSpec{Key: "keymap", Label: "Keymap", Group: group},
+					Value:    value,
+					ReadOnly: true,
+				})
+			}
+		}
+		if len(entries) == 0 {
+			continue
+		}
+		rows = append(rows, settingsRow{Header: true, Group: group})
+		if query == "" && settingsState.Collapsed[group] {
+			continue
+		}
+		rows = append(rows, entries...)
+	}
+	return rows
+}
+
+func settingsEnsureSelection(rows []settingsRow) {
+	if len(rows) == 0 {
+		settingsState.Selected = 0
+		return
+	}
+	if settingsState.Selected >= 0 && settingsState.Selected < len(rows) {
+		row := rows[settingsState.Selected]
+		if !row.ReadOnly {
+			return
+		}
+	}
+	for i, row := range rows {
+		if !row.ReadOnly {
+			settingsState.Selected = i
+			return
+		}
+	}
+	settingsState.Selected = 0
+}
+
+func firstEditableRow(rows []settingsRow) int {
+	for i, row := range rows {
+		if !row.Header && !row.ReadOnly {
+			return i
+		}
+	}
+	return 0
+}
+
+func promptSettings(g *gocui.Gui, _ *gocui.View) error {
+	settingsState = settingsStateType{
+		Active:    true,
+		Saved:     cfg.Clone(),
+		Working:   cfg.Clone(),
+		Collapsed: map[string]bool{},
+		Message:   "Enter edits/toggles; groups collapse with Enter; / filters.",
+	}
+	rows := settingsVisibleRows()
+	settingsState.Selected = firstEditableRow(rows)
+	return renderSettings(g)
+}
+
+func renderSettings(g *gocui.Gui) error {
+	if !settingsState.Active {
+		return nil
+	}
+	rows := settingsVisibleRows()
+	settingsEnsureSelection(rows)
+
+	maxX, maxY := g.Size()
+	width := max(54, maxX*2/3)
+	if width > maxX-2 {
+		width = max(20, maxX-2)
+	}
+	height := len(rows) + 5
+	if maxHeight := maxY - 2; height > maxHeight {
+		height = maxHeight
+	}
+	if height < 7 {
+		height = min(7, maxY-1)
+	}
+	x0 := maxX/2 - width/2
+	y0 := maxY/2 - height/2
+	if x0 < 0 {
+		x0 = 0
+	}
+	if y0 < 0 {
+		y0 = 0
+	}
+
+	v, err := g.SetView("settings", x0, y0, x0+width, y0+height, 0)
+	if err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	v.Title = " Settings "
+	v.Wrap = false
+	v.Highlight = false
+	v.Clear()
+	v.Frame = true
+
+	selectedLine := 0
+	lineIndex := 0
+	for i, row := range rows {
+		if row.Header {
+			marker := "▾"
+			if settingsState.Collapsed[row.Group] && settingsState.Search == "" {
+				marker = "▸"
+			}
+			header := fmt.Sprintf("%s %s", marker, row.Group)
+			if i == settingsState.Selected {
+				fmt.Fprintf(v, "\x1b[1;36m\x1b[7m%s\x1b[27m\x1b[0m\n", header)
+				selectedLine = lineIndex
+			} else {
+				fmt.Fprintf(v, "\x1b[1;36m%s\x1b[0m\n", header)
+			}
+			lineIndex++
+			continue
+		}
+		label := row.Spec.Label
+		if row.ReadOnly {
+			label += " (read-only)"
+		}
+		line := fmt.Sprintf("  %-22s = %s", label, row.Value)
+		if i == settingsState.Selected {
+			line = "\x1b[7m" + line + "\x1b[27m"
+			selectedLine = lineIndex
+		}
+		fmt.Fprintln(v, line)
+		lineIndex++
+	}
+	fmt.Fprintln(v, "")
+	if settingsState.Message != "" {
+		if settingsState.IsError {
+			fmt.Fprintf(v, "\x1b[31m%s\x1b[0m\n", settingsState.Message)
+		} else {
+			fmt.Fprintf(v, "\x1b[32m%s\x1b[0m\n", settingsState.Message)
+		}
+		lineIndex++
+	}
+	fmt.Fprintf(v, "\x1b[90mCtrl+S save | Ctrl+R revert | Ctrl+D defaults | Ctrl+E editor | Esc close\x1b[0m")
+
+	// Keep the selected row visible.
+	innerHeight := max(height-1, 1)
+	originY := 0
+	if selectedLine >= innerHeight-2 {
+		originY = selectedLine - innerHeight + 3
+	}
+	if originY < 0 {
+		originY = 0
+	}
+	_ = v.SetOrigin(0, originY)
+	_ = v.SetCursor(0, selectedLine-originY)
+
+	if settingsState.InputMode == "" {
+		g.Cursor = false
+		if _, err := g.SetCurrentView("settings"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applySettingsConfig(g *gocui.Gui, conf *config.TigoConfig) error {
+	cfg = conf
+	g.Mouse = cfg.UI.Mouse
+	if err := applyTaskFilters(); err != nil {
+		return err
+	}
+	return layout(g)
+}
+
+func settingsMove(g *gocui.Gui, delta int) error {
+	if !settingsState.Active {
+		return nil
+	}
+	rows := settingsVisibleRows()
+	if len(rows) == 0 {
+		return nil
+	}
+	idx := settingsState.Selected
+	for range len(rows) {
+		idx = (idx + delta + len(rows)) % len(rows)
+		if !rows[idx].ReadOnly {
+			settingsState.Selected = idx
+			break
+		}
+	}
+	return renderSettings(g)
+}
+
+func settingsDown(g *gocui.Gui, _ *gocui.View) error { return settingsMove(g, 1) }
+func settingsUp(g *gocui.Gui, _ *gocui.View) error   { return settingsMove(g, -1) }
+
+func settingsSetMessage(message string, isError bool) {
+	settingsState.Message = message
+	settingsState.IsError = isError
+}
+
+func settingsActivate(g *gocui.Gui, _ *gocui.View) error {
+	if !settingsState.Active {
+		return nil
+	}
+	rows := settingsVisibleRows()
+	settingsEnsureSelection(rows)
+	if len(rows) == 0 || settingsState.Selected < 0 || settingsState.Selected >= len(rows) {
+		return nil
+	}
+	row := rows[settingsState.Selected]
+	if row.Header {
+		group := row.Group
+		settingsState.Collapsed[group] = !settingsState.Collapsed[group]
+		rows = settingsVisibleRows()
+		for i, r := range rows {
+			if r.Header && r.Group == group {
+				settingsState.Selected = i
+				break
+			}
+		}
+		return renderSettings(g)
+	}
+	if row.ReadOnly {
+		return nil
+	}
+	spec := row.Spec
+	if spec.Kind == config.SettingBool || spec.Kind == config.SettingEnum {
+		next, err := config.NextSettingValue(settingsState.Working, spec.Key)
+		if err != nil {
+			settingsSetMessage(err.Error(), true)
+			return renderSettings(g)
+		}
+		if err := config.SetSetting(settingsState.Working, spec.Key, next); err != nil {
+			settingsSetMessage(err.Error(), true)
+			return renderSettings(g)
+		}
+		if err := applySettingsConfig(g, settingsState.Working); err != nil {
+			settingsSetMessage(err.Error(), true)
+			return renderSettings(g)
+		}
+		settingsSetMessage(fmt.Sprintf("%s = %s", spec.Key, next), false)
+		return renderSettings(g)
+	}
+	return openSettingsInput(g, "edit", spec.Key, row.Value)
+}
+
+func openSettingsInput(g *gocui.Gui, mode, key, current string) error {
+	maxX, maxY := g.Size()
+	width := max(44, maxX/2)
+	if width > maxX-2 {
+		width = max(20, maxX-2)
+	}
+	x0 := maxX/2 - width/2
+	y0 := maxY/2 + 2
+	if y0+2 >= maxY {
+		y0 = maxY - 3
+	}
+	v, err := g.SetView("settingsInput", x0, y0, x0+width, y0+2, 0)
+	if err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	settingsState.InputMode = mode
+	if mode == "search" {
+		settingsState.EditingKey = ""
+		v.Title = " Search Settings "
+	} else {
+		settingsState.EditingKey = key
+		v.Title = fmt.Sprintf(" %s ", key)
+	}
+	v.Editable = true
+	v.Wrap = false
+	v.Editor = gocui.EditorFunc(oneLineEditor)
+	v.Clear()
+	fmt.Fprint(v, current)
+	_ = v.SetCursor(len([]rune(current)), 0)
+	g.Cursor = true
+	if _, err := g.SetCurrentView("settingsInput"); err != nil {
+		return err
+	}
+	return renderSettings(g)
+}
+
+func settingsSearchPrompt(g *gocui.Gui, _ *gocui.View) error {
+	return openSettingsInput(g, "search", "", settingsState.Search)
+}
+
+func closeSettingsInput(g *gocui.Gui) error {
+	settingsState.InputMode = ""
+	settingsState.EditingKey = ""
+	g.Cursor = false
+	if err := g.DeleteView("settingsInput"); err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	return renderSettings(g)
+}
+
+func cancelSettingsInput(g *gocui.Gui, _ *gocui.View) error {
+	return closeSettingsInput(g)
+}
+
+func submitSettingsInput(g *gocui.Gui, v *gocui.View) error {
+	value := strings.TrimSpace(v.Buffer())
+	mode := settingsState.InputMode
+	if mode == "search" {
+		settingsState.Search = value
+		if err := closeSettingsInput(g); err != nil {
+			return err
+		}
+		rows := settingsVisibleRows()
+		settingsState.Selected = firstEditableRow(rows)
+		return renderSettings(g)
+	}
+
+	key := settingsState.EditingKey
+	if err := config.SetSetting(settingsState.Working, key, value); err != nil {
+		settingsSetMessage(err.Error(), true)
+		v.Title = fmt.Sprintf(" %s: invalid ", key)
+		_ = renderSettings(g)
+		if _, err := g.SetCurrentView("settingsInput"); err != nil {
+			return err
+		}
+		g.Cursor = true
+		return nil
+	}
+	settingsState.InputMode = ""
+	settingsState.EditingKey = ""
+	g.Cursor = false
+	if err := g.DeleteView("settingsInput"); err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	if err := applySettingsConfig(g, settingsState.Working); err != nil {
+		settingsSetMessage(err.Error(), true)
+		return renderSettings(g)
+	}
+	settingsSetMessage(fmt.Sprintf("%s = %s", key, value), false)
+	return renderSettings(g)
+}
+
+func settingsSave(g *gocui.Gui, _ *gocui.View) error {
+	if err := config.SaveLocalConfig(tigoRoot, settingsState.Working); err != nil {
+		settingsSetMessage("Save failed: "+err.Error(), true)
+		return renderSettings(g)
+	}
+	settingsState.Saved = settingsState.Working.Clone()
+	settingsSetMessage("Saved local config.yaml", false)
+	logs.Append(logs.LevelInfo, "Saved configuration to %s", tigoRoot)
+	return renderSettings(g)
+}
+
+func settingsRevert(g *gocui.Gui, _ *gocui.View) error {
+	settingsState.Working = settingsState.Saved.Clone()
+	if err := applySettingsConfig(g, settingsState.Working); err != nil {
+		settingsSetMessage(err.Error(), true)
+		return renderSettings(g)
+	}
+	settingsSetMessage("Reverted to last saved values.", false)
+	return renderSettings(g)
+}
+
+func settingsDefaults(g *gocui.Gui, _ *gocui.View) error {
+	settingsState.Working = config.DefaultConfig()
+	if err := applySettingsConfig(g, settingsState.Working); err != nil {
+		settingsSetMessage(err.Error(), true)
+		return renderSettings(g)
+	}
+	settingsSetMessage("Loaded defaults (not saved).", false)
+	return renderSettings(g)
+}
+
+func settingsOpenEditor(g *gocui.Gui, _ *gocui.View) error {
+	gocui.Suspend()
+	configFilePath := filepath.Join(tigoRoot, "config.yaml")
+	err := utils.OpenInEditor(configFilePath, tigoRoot)
+	gocui.Resume()
+	if err != nil {
+		settingsSetMessage("Editor failed: "+err.Error(), true)
+		return renderSettings(g)
+	}
+	loaded, err := config.LoadConfig(tigoRoot)
+	if err != nil {
+		settingsSetMessage("Reload failed: "+err.Error(), true)
+		return renderSettings(g)
+	}
+	settingsState.Saved = loaded.Clone()
+	settingsState.Working = loaded.Clone()
+	if err := applySettingsConfig(g, settingsState.Working); err != nil {
+		settingsSetMessage(err.Error(), true)
+		return renderSettings(g)
+	}
+	settingsSetMessage("Reloaded config from editor.", false)
+	return renderSettings(g)
+}
+
+func settingsClose(g *gocui.Gui, _ *gocui.View) error {
+	if !settingsState.Active {
+		return nil
+	}
+	restore := settingsState.Saved.Clone()
+	settingsState.Active = false
+	settingsState.InputMode = ""
+	settingsState.EditingKey = ""
+	g.Cursor = false
+	if err := g.DeleteView("settingsInput"); err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	if err := g.DeleteView("settings"); err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	if err := applySettingsConfig(g, restore); err != nil {
+		return err
+	}
+	if _, err := g.SetCurrentView("tasks"); err != nil {
+		return err
+	}
+	return updateViews(g)
+}
+
+func initSettingsBindings(g *gocui.Gui) error {
+	bind := func(view string, key any, handler func(*gocui.Gui, *gocui.View) error) error {
+		if err := g.SetKeybinding(view, key, gocui.ModNone, handler); err != nil {
+			return fmt.Errorf("bind %v to view %q: %w", key, view, err)
+		}
+		return nil
+	}
+	if err := bind("settings", gocui.KeyArrowDown, settingsDown); err != nil {
+		return err
+	}
+	if err := bind("settings", 'j', settingsDown); err != nil {
+		return err
+	}
+	if err := bind("settings", gocui.KeyArrowUp, settingsUp); err != nil {
+		return err
+	}
+	if err := bind("settings", 'k', settingsUp); err != nil {
+		return err
+	}
+	if err := bind("settings", gocui.KeyEnter, settingsActivate); err != nil {
+		return err
+	}
+	if err := bind("settings", gocui.KeyCtrlS, settingsSave); err != nil {
+		return err
+	}
+	if err := bind("settings", gocui.KeyCtrlR, settingsRevert); err != nil {
+		return err
+	}
+	if err := bind("settings", gocui.KeyCtrlD, settingsDefaults); err != nil {
+		return err
+	}
+	if err := bind("settings", gocui.KeyCtrlE, settingsOpenEditor); err != nil {
+		return err
+	}
+	if err := bind("settings", '/', settingsSearchPrompt); err != nil {
+		return err
+	}
+	if err := bind("settings", gocui.KeyEsc, settingsClose); err != nil {
+		return err
+	}
+	if err := bind("settingsInput", gocui.KeyEnter, submitSettingsInput); err != nil {
+		return err
+	}
+	if err := bind("settingsInput", gocui.KeyEsc, cancelSettingsInput); err != nil {
+		return err
+	}
+	return nil
+}

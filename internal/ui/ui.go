@@ -97,6 +97,9 @@ func Run(root string, conf *config.TigoConfig) error {
 	if err := initMouseBindings(g); err != nil {
 		return err
 	}
+	if err := initSettingsBindings(g); err != nil {
+		return err
+	}
 
 	if err := loadTasks(); err != nil {
 		return err

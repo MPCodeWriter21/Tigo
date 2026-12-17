@@ -1,6 +1,6 @@
 # Add in-TUI settings screen for configuration
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 60
 - TAGS: config, settings, ui
 

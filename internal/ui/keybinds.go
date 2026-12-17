@@ -57,6 +57,7 @@ var bindings []keybinding = []keybinding{
 	{[]string{"tasks", "details"}, []any{']'}, gocui.ModNone, goForwardInHistory, "Go forward in task history", true},
 	{[]string{"tasks", "details", "logs"}, []any{'B'}, gocui.ModNone, promptSwitchBranch, "Switch git branch", true},
 	{[]string{"tasks", "details"}, []any{'/'}, gocui.ModNone, promptSearch, "Search tasks", true},
+	{[]string{"tasks", "details", "logs"}, []any{'S'}, gocui.ModNone, promptSettings, "Open settings", true},
 	{[]string{"tasks", "details"}, []any{'o'}, gocui.ModNone, openSelectedTaskDirectory, "Open the directory of the selected task", true},
 	{[]string{"tasks", "details"}, []any{'O'}, gocui.ModNone, openSelectedTaskFile, "Open the selected task in the default editor", true},
 	{[]string{"tasks", "details"}, []any{'`'}, gocui.ModNone, showCurrentTigoDirectory, "Show the current Tigo directory", true},
@@ -126,6 +127,20 @@ var bindings []keybinding = []keybinding{
 
 // initKeybindings sets up all the keybindings defined in the bindings slice. It also adds a global keybinding for '?' to show the help view with all keybindings.
 func initKeybindings(g *gocui.Gui) error {
+	count := 0
+	for _, binding := range bindings {
+		if len(binding.views) == 0 {
+			count++
+			continue
+		}
+		for _, view := range binding.views {
+			if view == "tasks" || view == "" {
+				count++
+				break
+			}
+		}
+	}
+	keymapSummaryText = fmt.Sprintf("%d task shortcuts (press ? for full list)", count)
 	for _, binding := range bindings {
 		if !binding.bind {
 			continue

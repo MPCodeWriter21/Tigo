@@ -22,6 +22,7 @@ type TigoConfig struct {
 	FrameStyle      string   `yaml:"frame_style"`       // round, double, single
 	DueColorEnabled bool     `yaml:"due_color_enabled"` // true or false (default true)
 	TagSortOrder    string   `yaml:"tag_sort_order"`    // none, alphabetical, reverse-alphabetical, length, reverse-length
+	Theme           string   `yaml:"theme"`             // built-in or custom theme name
 	UI              UIConfig `yaml:"ui"`
 }
 
@@ -34,10 +35,40 @@ func DefaultConfig() *TigoConfig {
 		FrameStyle:      "round",
 		DueColorEnabled: true,
 		TagSortOrder:    "none",
+		Theme:           "default",
 		UI: UIConfig{
 			Mouse: true,
 		},
 	}
+}
+
+// Clone returns a deep copy of the configuration.
+func (cfg *TigoConfig) Clone() *TigoConfig {
+	if cfg == nil {
+		return DefaultConfig()
+	}
+	copy := *cfg
+	return &copy
+}
+
+// Validate checks the configuration values.
+func (cfg *TigoConfig) Validate() error {
+	if cfg.DefaultPriority < 0 {
+		return errors.New("default_priority must be a non-negative integer")
+	}
+	if cfg.SortBy != "id" && cfg.SortBy != "priority" && cfg.SortBy != "due-date" && cfg.SortBy != "title" {
+		return errors.New("sort_by must be one of: id, priority, due-date, title")
+	}
+	if cfg.FrameStyle != "round" && cfg.FrameStyle != "double" && cfg.FrameStyle != "single" {
+		return errors.New("frame_style must be one of: round, double, single")
+	}
+	if cfg.TagSortOrder != "none" && cfg.TagSortOrder != "alphabetical" && cfg.TagSortOrder != "reverse-alphabetical" && cfg.TagSortOrder != "length" && cfg.TagSortOrder != "reverse-length" {
+		return errors.New("tag_sort_order must be one of: none, alphabetical, reverse-alphabetical, length, reverse-length")
+	}
+	if cfg.Theme == "" {
+		return errors.New("theme must not be empty")
+	}
+	return nil
 }
 
 // DefaultTigoDir returns the default directory for Tigo data (e.g. ~/.local/share/tigo).
@@ -73,20 +104,7 @@ func LoadConfigFromPath(configPath string, cfg *TigoConfig) error {
 	}
 
 	// Make sure the values are valid
-	if cfg.DefaultPriority < 0 {
-		return errors.New("default_priority must be a non-negative integer")
-	}
-	if cfg.SortBy != "id" && cfg.SortBy != "priority" && cfg.SortBy != "due-date" && cfg.SortBy != "title" {
-		return errors.New("sort_by must be one of: id, priority, due-date, title")
-	}
-	if cfg.FrameStyle != "round" && cfg.FrameStyle != "double" && cfg.FrameStyle != "single" {
-		return errors.New("frame_style must be one of: round, double, single")
-	}
-	if cfg.TagSortOrder != "none" && cfg.TagSortOrder != "alphabetical" && cfg.TagSortOrder != "reverse-alphabetical" && cfg.TagSortOrder != "length" && cfg.TagSortOrder != "reverse-length" {
-		return errors.New("tag_sort_order must be one of: none, alphabetical, reverse-alphabetical, length, reverse-length")
-	}
-
-	return nil
+	return cfg.Validate()
 }
 
 // LoadConfig loads the Tigo configuration from the default config path and returns a TigoConfig struct.
