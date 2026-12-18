@@ -181,17 +181,13 @@ func gitStatusString(g *gocui.Gui) string {
 
 	switch op := gitOpInProgress.Load(); op {
 	case gitOpPull, gitOpPush:
-		sb.WriteString("\x1b[35m")
-		if op == gitOpPull {
-			sb.WriteString("pull ")
-		} else {
-			sb.WriteString("push ")
+		action := "pull"
+		if op == gitOpPush {
+			action = "push"
 		}
-		// Show a spinner while the operation is in progress
 		spinner := []string{"|", "/", "-", "\\"}
 		spinIndex := int(time.Now().UnixNano()/1e8) % len(spinner)
-		sb.WriteString(spinner[spinIndex%len(spinner)])
-		sb.WriteString("\x1b[39m")
+		sb.WriteString(activeTheme.Accent.Render(action + " " + spinner[spinIndex]))
 		// Schedule a view update to refresh the spinner after a short delay
 		go func() {
 			time.Sleep(100 * time.Millisecond)
@@ -199,38 +195,39 @@ func gitStatusString(g *gocui.Gui) string {
 		}()
 	default:
 		if gitBehind > 0 || gitAhead > 0 {
-			sb.WriteString("\x1b[33m")
+			var parts strings.Builder
 			if gitBehind > 0 {
-				fmt.Fprintf(&sb, "\u2193%d", gitBehind)
+				fmt.Fprintf(&parts, "\u2193%d", gitBehind)
 			}
 			if gitAhead > 0 {
-				fmt.Fprintf(&sb, "\u2191%d", gitAhead)
+				fmt.Fprintf(&parts, "\u2191%d", gitAhead)
 			}
+			sb.WriteString(activeTheme.Warning.Render(parts.String()))
 		}
 	}
-	sb.WriteString("\x1b[39m ")
+	sb.WriteString(" ")
 
 	if gitDirty {
-		sb.WriteString("\x1b[33m\u25cf ")
+		sb.WriteString(activeTheme.Warning.Render("\u25cf "))
 	} else {
-		sb.WriteString("\x1b[32m\u25cf ")
+		sb.WriteString(activeTheme.Success.Render("\u25cf "))
 	}
 	_, branchName, err := git.ListLocalBranches(tigoRoot)
 	if err == nil {
-		fmt.Fprintf(&sb, "%s\x1b[39m", branchName)
+		sb.WriteString(activeTheme.Accent.Render(branchName))
 	} else {
-		sb.WriteString("\x1b[31m<unknown>\x1b[39m")
+		sb.WriteString(activeTheme.Error.Render("<unknown>"))
 	}
 	return sb.String()
 }
 
 func promptCommit(g *gocui.Gui, v *gocui.View) error {
 	if !gitRepo {
-		return promptMessageBox(g, "Not a Git Repo", "\x1b[31mThe current tigo directory is not in a git repository.", "", false)
+		return promptMessageBox(g, "Not a Git Repo", activeTheme.Error.Render("The current tigo directory is not in a git repository."), "", false)
 	}
 	updateGitState()
 	if !gitDirty {
-		return promptMessageBox(g, "Nothing to Commit", "\x1b[33mNo uncommitted changes and no session changes to commit.", "", false)
+		return promptMessageBox(g, "Nothing to Commit", activeTheme.Warning.Render("No uncommitted changes and no session changes to commit."), "", false)
 	}
 
 	statusOut, _ := git.RunGitCommandQuiet(tigoRoot, "status", "--porcelain", ".")
@@ -270,12 +267,13 @@ func promptCommit(g *gocui.Gui, v *gocui.View) error {
 		}
 		v.Title = "Files to Commit"
 		v.Wrap = false
+		applyPaletteToView(v)
 		if len(commitFiles) > 0 {
 			for _, item := range commitFiles {
 				renderCommitFileLine(v, item)
 			}
 		} else {
-			fmt.Fprint(v, "\x1b[33m(empty)\x1b[39m\n")
+			writelnThemed(v, activeTheme.Warning.Render("(empty)"))
 		}
 	}
 
@@ -289,7 +287,8 @@ func promptCommit(g *gocui.Gui, v *gocui.View) error {
 		v.Editable = true
 		v.Editor = gocui.EditorFunc(oneLineEditor)
 		v.Wrap = false
-		fmt.Fprint(v, subject)
+		applyPaletteToView(v)
+		writeThemed(v, subject)
 		v.SetCursor(len(subject), 0)
 
 		if _, err := g.SetCurrentView("commitSubject"); err != nil {
@@ -303,7 +302,8 @@ func promptCommit(g *gocui.Gui, v *gocui.View) error {
 		v.Title = "Description (Press <tab> to focus)"
 		v.Editable = true
 		v.Wrap = true
-		fmt.Fprint(v, body)
+		applyPaletteToView(v)
+		writeThemed(v, body)
 	}
 
 	return nil
@@ -314,22 +314,24 @@ func renderCommitFileLine(v *gocui.View, item commitFileItem) {
 	if item.selected {
 		mark = "x"
 	}
-	var color string
+	statusStyle := activeTheme.Body
 	switch {
 	case strings.HasPrefix(item.status, "?"):
-		color = "\x1b[36m"
+		statusStyle = activeTheme.Accent
 	case strings.HasPrefix(item.status, "M") || strings.HasSuffix(item.status, "M"):
-		color = "\x1b[33m"
+		statusStyle = activeTheme.Warning
 	case strings.HasPrefix(item.status, "A"):
-		color = "\x1b[32m"
+		statusStyle = activeTheme.Success
 	case strings.HasPrefix(item.status, "D") || strings.HasSuffix(item.status, "D"):
-		color = "\x1b[31m"
+		statusStyle = activeTheme.Error
 	case strings.HasPrefix(item.status, "R"):
-		color = "\x1b[35m"
+		statusStyle = activeTheme.AccentBold
 	default:
-		color = "\x1b[37m"
+		statusStyle = activeTheme.Strong
 	}
-	fmt.Fprintf(v, "\x1b[37m[%s]\x1b[39m %s%s\x1b[39m %s\n", mark, color, item.status, item.path)
+	line := activeTheme.Body.Render("[") + activeTheme.Strong.Render(mark) + activeTheme.Body.Render("] ") +
+		statusStyle.Render(item.status) + activeTheme.Body.Render(" "+item.path)
+	writelnThemed(v, line)
 }
 
 func toggleCommitFile(g *gocui.Gui, v *gocui.View) error {
@@ -401,13 +403,13 @@ var (
 
 func promptSwitchBranch(g *gocui.Gui, v *gocui.View) error {
 	if !gitRepo {
-		return promptMessageBox(g, "Not a Git Repo", "\x1b[31mThe current tigo directory is not in a git repository.", "", false)
+		return promptMessageBox(g, "Not a Git Repo", activeTheme.Error.Render("The current tigo directory is not in a git repository."), "", false)
 	}
 
 	var err error
 	branches, currentBranch, err = git.ListLocalBranches(tigoRoot)
 	if err != nil {
-		return promptMessageBox(g, "Git Error", fmt.Sprintf("\x1b[31mFailed to list branches:\x1b[39m\n%s", err), "", false)
+		return promptMessageBox(g, "Git Error", activeTheme.Error.Render("Failed to list branches:")+fmt.Sprintf("\n%s", err), "", false)
 	}
 
 	selectedBranch = 0
@@ -430,6 +432,7 @@ func promptSwitchBranch(g *gocui.Gui, v *gocui.View) error {
 		}
 		v.Title = "Switch Branch"
 		v.Highlight = true
+		applyPaletteToView(v)
 		renderBranches(v)
 		v.SetCursor(0, selectedBranch)
 	}
@@ -441,9 +444,9 @@ func renderBranches(v *gocui.View) {
 	v.Clear()
 	for _, b := range branches {
 		if b == currentBranch {
-			fmt.Fprintf(v, "\x1b[32m* %s\x1b[39m\n", b)
+			writelnThemed(v, activeTheme.Success.Render("* "+b))
 		} else {
-			fmt.Fprintf(v, "  %s\n", b)
+			writelnThemed(v, activeTheme.Body.Render("  "+b))
 		}
 	}
 }
@@ -483,15 +486,15 @@ func submitSwitchBranch(g *gocui.Gui, v *gocui.View) error {
 	if target == currentBranch {
 		g.DeleteView("branches")
 		g.SetCurrentView("tasks")
-		return promptMessageBox(g, "Already on Branch", fmt.Sprintf("\x1b[33mAlready on branch \x1b[36m%s\x1b[33m.", target), "", false)
+		return promptMessageBox(g, "Already on Branch", activeTheme.Warning.Render("Already on branch ")+activeTheme.Accent.Render(target)+activeTheme.Warning.Render("."), "", false)
 	}
 
 	out, err := git.SwitchBranch(tigoRoot, target)
-	logs.Append(logs.LevelGit, "Switched to branch \x1b[36m%s\x1b[39m:\n%s", target, out)
+	logs.Append(logs.LevelGit, "Switched to branch %s:\n%s", target, out)
 	if err != nil {
 		g.DeleteView("branches")
 		g.SetCurrentView("tasks")
-		return promptMessageBox(g, "Switch Failed", fmt.Sprintf("\x1b[31mFailed to switch to \x1b[36m%s\x1b[31m:\x1b[39m\n%s\n\n%s", target, out, err), "", false)
+		return promptMessageBox(g, "Switch Failed", activeTheme.Error.Render(fmt.Sprintf("Failed to switch to %s:", target))+fmt.Sprintf("\n%s\n\n%s", out, err), "", false)
 	}
 	updateGitState()
 
@@ -518,10 +521,10 @@ func showTaskBlame(g *gocui.Gui, v *gocui.View) error {
 
 	times, names, err := git.BlameTask(tigoRoot, t.ID)
 	if err != nil {
-		return promptMessageBox(g, "Blame Error", fmt.Sprintf("\x1b[31m%s", err), "", false)
+		return promptMessageBox(g, "Blame Error", activeTheme.Error.Render(err.Error()), "", false)
 	}
 	if len(names) == 0 {
-		return promptMessageBox(g, "Blame Summary", "\x1b[33mNo blame data available (file may not be committed yet).", "", false)
+		return promptMessageBox(g, "Blame Summary", activeTheme.Warning.Render("No blame data available (file may not be committed yet)."), "", false)
 	}
 
 	type authorStat struct {
@@ -556,11 +559,11 @@ func showTaskBlame(g *gocui.Gui, v *gocui.View) error {
 	})
 
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "\x1b[1;36mTask\x1b[0m: %s\n", t.ID)
-	fmt.Fprintf(&sb, "\x1b[1;36mLines\x1b[0m: %d\n\n", len(names))
-	fmt.Fprintf(&sb, "\x1b[1;36mContributors\x1b[0m:\n")
+	fmt.Fprintf(&sb, "%s: %s\n", activeTheme.AccentBold.Render("Task"), t.ID)
+	fmt.Fprintf(&sb, "%s: %d\n\n", activeTheme.AccentBold.Render("Lines"), len(names))
+	fmt.Fprintf(&sb, "%s:\n", activeTheme.AccentBold.Render("Contributors"))
 	for _, s := range sorted {
-		fmt.Fprintf(&sb, "  \x1b[33m%s\x1b[39m: %d lines (%s)\n", s.name, s.stat.count, s.stat.lastTime.Format("2006-01-02"))
+		fmt.Fprintf(&sb, "  %s: %d lines (%s)\n", activeTheme.Warning.Render(s.name), s.stat.count, s.stat.lastTime.Format("2006-01-02"))
 	}
 
 	return promptMessageBox(g, "Blame Summary", sb.String(), "", false)
@@ -580,7 +583,7 @@ func showLineBlame(g *gocui.Gui, v *gocui.View) error {
 
 	times, names, err := git.BlameTask(tigoRoot, t.ID)
 	if err != nil {
-		return promptMessageBox(g, "Blame Error", fmt.Sprintf("\x1b[31m%s", err), "", false)
+		return promptMessageBox(g, "Blame Error", activeTheme.Error.Render(err.Error()), "", false)
 	}
 	if len(names) == 0 {
 		return nil
@@ -657,11 +660,14 @@ func showLineBlame(g *gocui.Gui, v *gocui.View) error {
 	cleanLine := strings.TrimSpace(utils.AllANSIRegex.ReplaceAllString(lineText, ""))
 
 	msg := fmt.Sprintf(
-		"\x1b[1;36mLine %d\x1b[0m (TASK.md:%d)\n\n"+
-			"\x1b[33mAuthor\x1b[39m: %s\n"+
-			"\x1b[33mDate\x1b[39m:   %s\n\n"+
-			"\x1b[1;37m%s\x1b[0m",
-		cy, taskLine+1, author, lastMod, cleanLine)
+		"%s (TASK.md:%d)\n\n"+
+			"%s: %s\n"+
+			"%s:   %s\n\n"+
+			"%s",
+		activeTheme.AccentBold.Render(fmt.Sprintf("Line %d", cy)), taskLine+1,
+		activeTheme.Warning.Render("Author"), author,
+		activeTheme.Warning.Render("Date"), lastMod,
+		activeTheme.Strong.Render(cleanLine))
 
 	return promptMessageBox(g, "Line Blame", msg, "", false)
 }
@@ -677,10 +683,10 @@ func gitFetch(g *gocui.Gui, _ *gocui.View) error {
 		text := "Fetch "
 		var level logs.Level
 		if err != nil {
-			text += fmt.Sprintf("\x1b[31mfailed\x1b[39m: %v", err)
+			text += fmt.Sprintf("failed: %v", err)
 			level = logs.LevelWarn
 		} else {
-			text += "\x1b[32mcompleted\x1b[39m"
+			text += "completed"
 			level = logs.LevelGit
 		}
 		if out != "" {
@@ -698,16 +704,16 @@ func gitPull(g *gocui.Gui, _ *gocui.View) error {
 	}
 	if !gitOpInProgress.CompareAndSwap(gitOpNone, gitOpPull) {
 		return promptMessageBox(g, "Git Operation",
-			"\x1b[33mA push or pull is already in progress.", "", false)
+			activeTheme.Warning.Render("A push or pull is already in progress."), "", false)
 	}
 	go func() {
 		defer gitOpInProgress.Store(gitOpNone)
 		out, err := git.RunGitCommand(tigoRoot, "pull", "--no-edit")
 		updateGitState()
 		if err != nil {
-			logs.Append(logs.LevelError, "Pull \x1b[31mfailed\x1b[39m: %v\n%s", err, out)
+			logs.Append(logs.LevelError, "Pull failed: %v\n%s", err, out)
 		} else {
-			logs.Append(logs.LevelGit, "Pull \x1b[32mcompleted\x1b[39m successfully:\n%s", out)
+			logs.Append(logs.LevelGit, "Pull completed successfully:\n%s", out)
 		}
 		reloadTasks(g, nil)
 	}()
@@ -720,16 +726,16 @@ func gitPush(g *gocui.Gui, _ *gocui.View) error {
 	}
 	if !gitOpInProgress.CompareAndSwap(gitOpNone, gitOpPush) {
 		return promptMessageBox(g, "Git Operation",
-			"\x1b[33mA push or pull is already in progress.", "", false)
+			activeTheme.Warning.Render("A push or pull is already in progress."), "", false)
 	}
 	go func() {
 		defer gitOpInProgress.Store(gitOpNone)
 		out, err := git.RunGitCommand(tigoRoot, "push")
 		updateGitState()
 		if err != nil {
-			logs.Append(logs.LevelError, "Push \x1b[31mfailed\x1b[39m: %v\n%s", err, out)
+			logs.Append(logs.LevelError, "Push failed: %v\n%s", err, out)
 		} else {
-			logs.Append(logs.LevelGit, "Push \x1b[32mcompleted\x1b[39m successfully:\n%s", out)
+			logs.Append(logs.LevelGit, "Push completed successfully:\n%s", out)
 		}
 	}()
 	return nil

@@ -21,6 +21,7 @@ func TestSetSettingValidValues(t *testing.T) {
 		{"frame_style", "double", func(c *TigoConfig) bool { return c.FrameStyle == "double" }},
 		{"due_color_enabled", "false", func(c *TigoConfig) bool { return !c.DueColorEnabled }},
 		{"theme", "nord", func(c *TigoConfig) bool { return c.Theme == "nord" }},
+		{"ui.theme_dir", "custom/themes", func(c *TigoConfig) bool { return c.UI.ThemeDir == "custom/themes" }},
 		{"ui.mouse", "false", func(c *TigoConfig) bool { return !c.UI.Mouse }},
 	}
 	for _, tc := range cases {
@@ -30,6 +31,16 @@ func TestSetSettingValidValues(t *testing.T) {
 		if !tc.check(cfg) {
 			t.Fatalf("SetSetting(%q, %q) did not apply to config", tc.key, tc.value)
 		}
+	}
+	if err := SetSetting(cfg, "ui.theme_dir", ""); err != nil {
+		t.Fatalf("empty ui.theme_dir should be allowed: %v", err)
+	}
+	if cfg.UI.ThemeDir != "" {
+		t.Fatalf("empty ui.theme_dir = %q, want empty", cfg.UI.ThemeDir)
+	}
+	value, err := GetSetting(cfg, "ui.theme_dir")
+	if err != nil || value != "" {
+		t.Fatalf("GetSetting(ui.theme_dir) = %q, %v; want empty", value, err)
 	}
 }
 
@@ -96,6 +107,7 @@ func TestSaveLocalConfigRoundTrip(t *testing.T) {
 	cfg.TagSortOrder = "alphabetical"
 	cfg.Theme = "dracula"
 	cfg.UI.Mouse = false
+	cfg.UI.ThemeDir = "custom/themes"
 	cfg.Keys = map[string]map[string][]string{
 		"tasks": {"move_down": {"x"}},
 	}
@@ -143,5 +155,34 @@ func TestMarshalConfigRejectsInvalid(t *testing.T) {
 	cfg.SortBy = "bogus"
 	if _, err := MarshalConfig(cfg); err == nil {
 		t.Fatal("MarshalConfig accepted invalid config")
+	}
+}
+
+func TestThemeConfigYAMLRoundTrip(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.Theme != "default" || cfg.UI.ThemeDir != "" {
+		t.Fatalf("theme defaults = %q, %q", cfg.Theme, cfg.UI.ThemeDir)
+	}
+	cfg.Theme = "nord"
+	cfg.UI.ThemeDir = "~/.config/tigo/themes"
+	for _, file := range []struct {
+		key   string
+		value string
+	}{{"theme", "nord"}, {"ui.theme_dir", "~/.config/tigo/themes"}} {
+		ok, err := GetSetting(cfg, file.key)
+		if err != nil || ok != file.value {
+			t.Fatalf("GetSetting(%q) = %q, %v; want %q", file.key, ok, err, file.value)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := SaveLocalConfig(filepath.Dir(path), cfg); err != nil {
+		t.Fatal(err)
+	}
+	loaded := DefaultConfig()
+	if err := LoadConfigFromPath(path, loaded); err != nil {
+		t.Fatalf("LoadConfigFromPath: %v", err)
+	}
+	if loaded.Theme != cfg.Theme || loaded.UI.ThemeDir != cfg.UI.ThemeDir {
+		t.Fatalf("theme config round trip = %q/%q, want %q/%q", loaded.Theme, loaded.UI.ThemeDir, cfg.Theme, cfg.UI.ThemeDir)
 	}
 }

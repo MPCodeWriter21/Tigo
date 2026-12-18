@@ -152,6 +152,7 @@ func renderSettings(g *gocui.Gui) error {
 	if err != nil && err != gocui.ErrUnknownView {
 		return err
 	}
+	applyPaletteToView(v)
 	v.Title = " Settings "
 	v.Wrap = false
 	v.Highlight = false
@@ -168,10 +169,10 @@ func renderSettings(g *gocui.Gui) error {
 			}
 			header := fmt.Sprintf("%s %s", marker, row.Group)
 			if i == settingsState.Selected {
-				fmt.Fprintf(v, "\x1b[1;36m\x1b[7m%s\x1b[27m\x1b[0m\n", header)
+				writelnThemed(v, activeTheme.SelectedAccent.Render(header))
 				selectedLine = lineIndex
 			} else {
-				fmt.Fprintf(v, "\x1b[1;36m%s\x1b[0m\n", header)
+				writelnThemed(v, activeTheme.Title.Render(header))
 			}
 			lineIndex++
 			continue
@@ -182,22 +183,22 @@ func renderSettings(g *gocui.Gui) error {
 		}
 		line := fmt.Sprintf("  %-22s = %s", label, row.Value)
 		if i == settingsState.Selected {
-			line = "\x1b[7m" + line + "\x1b[27m"
+			line = activeTheme.Selected.Render(line)
 			selectedLine = lineIndex
 		}
-		fmt.Fprintln(v, line)
+		writelnThemed(v, line)
 		lineIndex++
 	}
-	fmt.Fprintln(v, "")
+	writelnThemed(v, "")
 	if settingsState.Message != "" {
 		if settingsState.IsError {
-			fmt.Fprintf(v, "\x1b[31m%s\x1b[0m\n", settingsState.Message)
+			writelnThemed(v, activeTheme.Error.Render(settingsState.Message))
 		} else {
-			fmt.Fprintf(v, "\x1b[32m%s\x1b[0m\n", settingsState.Message)
+			writelnThemed(v, activeTheme.Success.Render(settingsState.Message))
 		}
 		lineIndex++
 	}
-	fmt.Fprintf(v, "\x1b[90mCtrl+S save | Ctrl+R revert | Ctrl+D defaults | Ctrl+E editor | Esc close\x1b[0m")
+	writeThemed(v, activeTheme.Muted.Render("Ctrl+S save | Ctrl+R revert | Ctrl+D defaults | Ctrl+E editor | Esc close"))
 
 	// Keep the selected row visible.
 	innerHeight := max(height-1, 1)
@@ -225,6 +226,8 @@ func applySettingsConfig(g *gocui.Gui, conf *config.TigoConfig) error {
 		return err
 	}
 	cfg = conf
+	applyThemeConfig(cfg, true)
+	applyPaletteToGui(g)
 	g.Mouse = cfg.UI.Mouse
 	if err := applyTaskFilters(); err != nil {
 		return err
@@ -320,6 +323,7 @@ func openSettingsInput(g *gocui.Gui, mode, key, current string) error {
 	if err != nil && err != gocui.ErrUnknownView {
 		return err
 	}
+	applyPaletteToView(v)
 	settingsState.InputMode = mode
 	if mode == "search" {
 		settingsState.EditingKey = ""
@@ -332,7 +336,7 @@ func openSettingsInput(g *gocui.Gui, mode, key, current string) error {
 	v.Wrap = false
 	v.Editor = gocui.EditorFunc(oneLineEditor)
 	v.Clear()
-	fmt.Fprint(v, current)
+	writeThemed(v, current)
 	_ = v.SetCursor(len([]rune(current)), 0)
 	g.Cursor = true
 	if _, err := g.SetCurrentView("settingsInput"); err != nil {

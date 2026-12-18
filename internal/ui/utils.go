@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -53,7 +52,7 @@ func toggleTaskStatus(g *gocui.Gui, v *gocui.View) error {
 	oldStatus := t.Status
 	_, err := db.ToggleStatus(tigoRoot, t)
 	if err != nil {
-		return promptMessageBox(g, "Toggle Failed", fmt.Sprintf("\x1b[31mFailed to change task status:\x1b[39m\n%v", err), "", false)
+		return promptMessageBox(g, "Toggle Failed", activeTheme.Error.Render("Failed to change task status:")+fmt.Sprintf("\n%v", err), "", false)
 	}
 	if oldStatus != t.Status {
 		switch t.Status {
@@ -96,7 +95,7 @@ func copyLine(g *gocui.Gui, v *gocui.View) error {
 		return nil
 	}
 	clipboard.WriteAll(line)
-	logs.Append(logs.LevelInfo, "Copied line to clipboard: \x1b[32m%q\x1b[39m", line)
+	logs.Append(logs.LevelInfo, "Copied line to clipboard: %q", line)
 	return nil
 }
 
@@ -117,78 +116,11 @@ func setCurrentViewCallbackCursor(name string, cursor bool) func(*gocui.Gui, *go
 
 // Works the same as fmt.Fprintf, except if searchQuery is set, it highlights the matching text in the view.
 func searchedFprintf(v *gocui.View, format string, a ...any) {
-	// Some queries match the already existing ANSI escape codes, which USED TO CAUSE
-	// the highlighting to break. For example, searching for "43m" WOULD match the yellow
-	// background code and break the highlighting.
-	// I AM SO F***KING PROUD OF MYSELF FOR SOLVING THIS!
 	line := fmt.Sprintf(format, a...)
-	// If the search query is not empty, highlight the searched query
 	if searchQuery.value != "" {
-		re := utils.SearchQueryRegEx(searchQuery.value)
-		// Get all the positions where line matches the given search query, and insert the highlight color before the match and the reset color after the match
-		matches := re.FindAllStringIndex(line, -1)
-		// Find all the places ANSI escape codes are
-		// We use these positions to invalidate the search query matches that are inside ANSI escape codes
-		allANSIRegexPlus := regexp.MustCompile(`(?:\x1b\[[0-9;]*m)+`)
-		allAnsiMatches := allANSIRegexPlus.FindAllStringIndex(line, -1)
-		validMatches := make([][]int, 0, len(matches))
-		for _, match := range matches {
-			invalid := false
-			for _, ansiMatch := range allAnsiMatches {
-				// A N S I
-				//  match
-				if match[0] >= ansiMatch[0] && match[1] <= ansiMatch[1] {
-					invalid = true
-					break
-				}
-				//     A N S I
-				//  match
-				if match[0] <= ansiMatch[0] && match[1] > ansiMatch[0] {
-					invalid = true
-					break
-				}
-				// A N S I
-				//      match
-				if match[0] < ansiMatch[1] && match[1] > ansiMatch[1] {
-					invalid = true
-					break
-				}
-			}
-			if !invalid {
-				validMatches = append(validMatches, match)
-			}
-		}
-		offset := 0
-		for _, match := range validMatches {
-			start := match[0] + offset
-			end := match[1] + offset
-
-			resetColor := "\x1b[49m"
-			// Try to find the last ANSI escape code before the match and use its background color as the reset color,
-			// so that only the searched query is highlighted with the highlight color, and the rest of the line remains the same.
-			ansiMatches := utils.AllANSIRegex.FindAllStringIndex(line[:start], -1)
-			if len(ansiMatches) > 0 {
-				// Loop through results from the last to the first
-				for i := len(ansiMatches) - 1; i >= 0; i-- {
-					lastAnsi := line[ansiMatches[i][0]:ansiMatches[i][1]]
-					bgRegex := regexp.MustCompile(`(4[0-9])(m|;)`)
-					bgMatch := bgRegex.FindStringSubmatch(lastAnsi)
-					if bgMatch != nil {
-						// Join all the colors from i to the end, and use it as the reset color
-						resetColor = ""
-						for j := i; j < len(ansiMatches); j++ {
-							resetColor += line[ansiMatches[j][0]:ansiMatches[j][1]]
-						}
-						break
-					}
-				}
-			}
-
-			line = line[:start] + "\x1b[43m" + line[start:end] + resetColor + line[end:]
-			offset += len("\x1b[43m") + len(resetColor)
-		}
+		line = activeTheme.HighlightSearch(line, utils.SearchQueryRegEx(searchQuery.value))
 	}
-	fmt.Fprint(v, line)
+	fmt.Fprint(v, themedBlock(line))
 }
 
 // Prints the formatted string centered in the view. Returns the number of padding spaces added on each side.
@@ -199,7 +131,8 @@ func centeredFprintf(v *gocui.View, format string, a ...any) (int, error) {
 	width, _ := v.Size()
 	paddingLength := (width - utils.TextLen(trimmedLine)) / 2
 	padding := strings.Repeat(" ", paddingLength)
-	_, err := fmt.Fprintf(v, "%s%s%s%s", padding, trimmedLine, padding, trailingNewLines)
+	result := fmt.Sprintf("%s%s%s%s", padding, trimmedLine, padding, trailingNewLines)
+	_, err := fmt.Fprint(v, themedBlock(result))
 	return paddingLength, err
 }
 
@@ -504,15 +437,17 @@ func reloadConfig(g *gocui.Gui, _ *gocui.View) error {
 	newCfg, err := prepareConfigReload(tigoRoot)
 	if err != nil {
 		return promptMessageBox(g, "Invalid Config",
-			fmt.Sprintf("\x1b[31mFailed to reload config:\x1b[39m\n%s\nCurrent config is unchanged.", err.Error()),
+			activeTheme.Error.Render("Failed to reload config:")+fmt.Sprintf("\n%s\nCurrent config is unchanged.", err.Error()),
 			"tasks", false)
 	}
 	if err := applyKeymap(g, newCfg); err != nil {
 		return promptMessageBox(g, "Invalid Keymap",
-			fmt.Sprintf("\x1b[31mFailed to reload keybindings:\x1b[39m\n%s\nCurrent keymap is unchanged.", err.Error()),
+			activeTheme.Error.Render("Failed to reload keybindings:")+fmt.Sprintf("\n%s\nCurrent keymap is unchanged.", err.Error()),
 			"tasks", false)
 	}
 	cfg = newCfg
+	applyThemeConfig(cfg, true)
+	applyPaletteToGui(g)
 	g.Mouse = cfg.UI.Mouse
 	logs.Append(logs.LevelInfo, "Config reloaded.")
 	return reloadTasks(g, nil)

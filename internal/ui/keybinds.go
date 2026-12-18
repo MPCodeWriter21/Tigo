@@ -409,7 +409,7 @@ func buildHelpMessage(entries []helpEntry) (string, []helpColumn) {
 	for _, entry := range entries {
 		keyStrs := make([]string, 0, len(entry.keys))
 		for _, key := range entry.keys {
-			keyStrs = append(keyStrs, fmt.Sprintf("\x1b[1;33m%s\x1b[0m", displayKeyName(key)))
+			keyStrs = append(keyStrs, activeTheme.HelpKey.Render(displayKeyName(key)))
 		}
 		text := strings.Join(keyStrs, ", ")
 		columns = append(columns, helpColumn{
@@ -425,10 +425,11 @@ func buildHelpMessage(entries []helpEntry) (string, []helpColumn) {
 	}
 
 	var message strings.Builder
-	fmt.Fprintf(&message, "\x1b[1;36m%-*s    %s\x1b[0m\n\n", maxKeysWidth, "Keybindings", "Description")
+	header := fmt.Sprintf("%-*s    %s", maxKeysWidth, "Keybindings", "Description")
+	fmt.Fprintf(&message, "%s\n\n", activeTheme.Title.Render(header))
 	for _, column := range columns {
 		spaces := strings.Repeat(" ", maxKeysWidth-column.textLen)
-		fmt.Fprintf(&message, "  %s%s  %s\n", column.keysText, spaces, column.description)
+		fmt.Fprintf(&message, "  %s%s  %s\n", column.keysText, spaces, activeTheme.Body.Render(column.description))
 	}
 	return message.String(), columns
 }
@@ -458,8 +459,8 @@ func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
 			fmt.Fprintf(&message, "%s%s%s\n", padding, kd.keysText, padding)
 			paddingLength = (width - utils.TextLen(kd.description) - 2) / 2
 			padding = strings.Repeat(" ", paddingLength)
-			desc := fmt.Sprintf("\x1b[37m%s%s", padding, kd.description)
-			fmt.Fprintf(&message, "%s%-*s\x1b[39m\n", desc, width-utils.TextLen(desc)-1, " ")
+			desc := activeTheme.Body.Render(fmt.Sprintf("%s%s", padding, kd.description))
+			fmt.Fprintf(&message, "%s%-*s\n", desc, width-utils.TextLen(desc)-1, " ")
 		}
 	}
 	if height > maxY {
@@ -475,9 +476,10 @@ func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
 		if err != gocui.ErrUnknownView {
 			return err
 		}
+		applyPaletteToView(hv)
 		hv.Title = "Help / Keybindings"
 		hv.Editable = false
-		fmt.Fprint(hv, message.String())
+		writeThemed(hv, message.String())
 		closeHelp := func(g *gocui.Gui, v *gocui.View) error {
 			g.DeleteKeybinding("help", gocui.KeyEnter, gocui.ModNone)
 			g.DeleteKeybinding("help", gocui.KeyEsc, gocui.ModNone)

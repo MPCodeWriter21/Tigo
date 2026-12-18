@@ -218,11 +218,11 @@ func acShow() {
 	}
 
 	v, err := ac.g.SetView("autoComplete", x0, y0, x0+width-1, y0+height-1, 0)
+	applyPaletteToView(v)
 	if err != nil && err != gocui.ErrUnknownView {
 		return
 	}
 	v.Frame = true
-	v.FgColor = gocui.Get256Color(255)
 
 	_, oy = v.Origin()
 	_, h := v.Size()
@@ -230,9 +230,9 @@ func acShow() {
 
 	for i, item := range ac.items {
 		if i == ac.selected {
-			fmt.Fprintf(v, "\x1b[7m %s \x1b[0m\n", item)
+			writelnThemed(v, activeTheme.Selected.Render(" "+item+" "))
 		} else {
-			fmt.Fprintf(v, " %s \n", item)
+			writelnThemed(v, activeTheme.Body.Render(" "+item+" "))
 		}
 	}
 

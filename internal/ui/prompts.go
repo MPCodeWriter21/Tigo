@@ -23,7 +23,7 @@ func promptCreateTask(g *gocui.Gui, v *gocui.View) error {
 	return _promptTask(g,
 		func(title string, priority int, tags []string, dueDate string, description string) error {
 			if title == "" {
-				err := promptMessageBox(g, "Empty Title", "\x1b[31mA task's title cannot be empty string!", "taskDialogTitle", true)
+				err := promptMessageBox(g, "Empty Title", activeTheme.Error.Render("A task's title cannot be empty string!"), "taskDialogTitle", true)
 				if err != nil {
 					return err
 				}
@@ -60,7 +60,7 @@ func promptEditTask(g *gocui.Gui, v *gocui.View) error {
 	return _promptTask(g,
 		func(title string, priority int, tags []string, dueDate string, description string) error {
 			if title == "" {
-				err := promptMessageBox(g, "Empty Title", "\x1b[31mA task's title cannot be empty string!", "taskDialogTitle", true)
+				err := promptMessageBox(g, "Empty Title", activeTheme.Error.Render("A task's title cannot be empty string!"), "taskDialogTitle", true)
 				if err != nil {
 					return err
 				}
@@ -298,7 +298,8 @@ func _promptTask(
 		v.Editable = true
 		v.Editor = gocui.EditorFunc(oneLineEditor)
 		v.Wrap = false
-		fmt.Fprint(v, title)
+		applyPaletteToView(v)
+		writeThemed(v, title)
 		v.SetCursor(len(title), 0)
 
 		if _, err := g.SetCurrentView("taskDialogTitle"); err != nil {
@@ -319,7 +320,8 @@ func _promptTask(
 		v.Editable = true
 		v.Editor = gocui.EditorFunc(_taskDescriptionEditor)
 		v.Wrap = true
-		fmt.Fprint(v, description)
+		applyPaletteToView(v)
+		writeThemed(v, description)
 		v.SetCursor(len(description), strings.Count(description, "\n"))
 
 		g.SetKeybinding("taskDialogDescription", gocui.KeyCtrlK, gocui.ModNone, setCurrentViewCallback("taskDialogTitle"))
@@ -334,6 +336,7 @@ func _promptTask(
 		v.Editable = true
 		v.Editor = gocui.EditorFunc(_taskPriorityEditor)
 		v.Wrap = false
+		applyPaletteToView(v)
 
 		priority := strconv.Itoa(priority)
 		v.Clear()
@@ -363,7 +366,8 @@ func _promptTask(
 		v.Editable = true
 		v.Wrap = false
 		v.Editor = gocui.EditorFunc(oneLineEditor)
-		fmt.Fprint(v, dueDate)
+		applyPaletteToView(v)
+		writeThemed(v, dueDate)
 		v.SetCursor(len(dueDate), 0)
 
 		g.SetKeybinding("taskDialogDueDate", gocui.KeyEsc, gocui.ModNone, closePromptTaskDialog)
@@ -380,7 +384,8 @@ func _promptTask(
 		v.Editable = true
 		v.Wrap = false
 		v.Editor = gocui.EditorFunc(oneLineEditor)
-		fmt.Fprint(v, strings.Join(tags, ", "))
+		applyPaletteToView(v)
+		writeThemed(v, strings.Join(tags, ", "))
 		v.SetCursor(len(v.Buffer()), 0)
 
 		g.SetKeybinding("taskDialogTags", gocui.KeyEsc, gocui.ModNone, closePromptTaskDialog)
@@ -431,10 +436,10 @@ func _submitPromptTaskCallback(successCallback func(title string, priority int, 
 				if parsedDateTime == nil {
 					err := promptMessageBox(
 						g, "Invalid Due Date",
-						"\x1b[31mUnsupported date format!\x1b[39m Valid examples:\n"+
-							"\t- \x1b[34mAbsolute\x1b[39m: 2024-12-31, 2024-12-31 23:59, 2024-12-31 23:59:59\n"+
-							"\t- \x1b[34mRelative\x1b[39m: today, tonight, tomorrow, next week, 1 month, 3 days, 2 weeks, etc.\n"+
-							"\t- \x1b[34mEmpty\x1b[39m due means no due date",
+						activeTheme.Error.Render("Unsupported date format!")+" Valid examples:\n"+
+							"\t- "+activeTheme.Accent.Render("Absolute")+": 2024-12-31, 2024-12-31 23:59, 2024-12-31 23:59:59\n"+
+							"\t- "+activeTheme.Accent.Render("Relative")+": today, tonight, tomorrow, next week, 1 month, 3 days, 2 weeks, etc.\n"+
+							"\t- "+activeTheme.Accent.Render("Empty")+" due means no due date",
 						"taskDialogDueDate", true)
 					if err != nil {
 						return err
@@ -510,8 +515,8 @@ func promptDeleteTask(g *gocui.Gui, v *gocui.View) error {
 			return err
 		}
 		v.Title = " Delete Task? "
-		v.FgColor = gocui.ColorRed
-		fmt.Fprintf(v, "Move this task to trash? [Enter] Delete  [Esc] Cancel")
+		applyPaletteToView(v)
+		writelnThemed(v, activeTheme.Error.Render("Move this task to trash? [Enter] Delete  [Esc] Cancel"))
 
 		if _, err := g.SetCurrentView("deleteDialog"); err != nil {
 			return err
@@ -532,7 +537,7 @@ func submitDeleteTask(g *gocui.Gui, v *gocui.View) error {
 			if delErr := deleteViewDefault(g, v); delErr != nil {
 				return delErr
 			}
-			return promptMessageBox(g, "Delete Failed", fmt.Sprintf("\x1b[31mFailed to move task to trash:\x1b[39m\n%v", err), "", false)
+			return promptMessageBox(g, "Delete Failed", activeTheme.Error.Render("Failed to move task to trash:")+fmt.Sprintf("\n%v", err), "", false)
 		}
 		lastDeletedID = entry.ID
 		lastDeletedEntry = entry.Entry
@@ -561,7 +566,7 @@ func undoDelete(g *gocui.Gui, v *gocui.View) error {
 		entry, err = db.RestoreTask(tigoRoot, "")
 	}
 	if err != nil {
-		return promptMessageBox(g, "Undo Failed", fmt.Sprintf("\x1b[31mNo deleted task to restore:\x1b[39m\n%v", err), "", false)
+		return promptMessageBox(g, "Undo Failed", activeTheme.Error.Render("No deleted task to restore:")+fmt.Sprintf("\n%v", err), "", false)
 	}
 	lastDeletedID = ""
 	lastDeletedEntry = ""
@@ -608,6 +613,7 @@ func promptSearch(g *gocui.Gui, _ *gocui.View) error {
 			return err
 		}
 	}
+	applyPaletteToView(v)
 	g.Cursor = true
 	v.Title = "/"
 	v.Wrap = true
@@ -671,7 +677,7 @@ func searchCursorUp(g *gocui.Gui, v *gocui.View) error {
 		query = searchQuery.value
 	}
 	v.Clear()
-	fmt.Fprint(v, query)
+	writeThemed(v, query)
 	v.SetCursor(len(query), 0)
 	applyLiveSearch(v)
 	return nil
@@ -689,6 +695,7 @@ func promptSort(g *gocui.Gui, v *gocui.View) error {
 		}
 		v.Title = "Sort By"
 		v.Highlight = true
+		applyPaletteToView(v)
 		v.SetCursor(0, 0)
 		centeredFprintf(v, "1. Task ID \n")
 		centeredFprintf(v, "2. Priority\n")
@@ -737,9 +744,10 @@ func promptMessageBox(g *gocui.Gui, title, message, focusView string, focusCurso
 		if err != gocui.ErrUnknownView {
 			return err
 		}
+		applyPaletteToView(v)
 		v.Title = title
 		v.Editable = false
-		fmt.Fprint(v, message)
+		writeThemed(v, message)
 		// We set the keybindings every time and clear them upon closing the message box to ensure that they always take the set the correct focusView and focusCursor values
 		closeBox := deleteViewAndSetCurrent(focusView, focusCursor, true)
 		g.SetKeybinding(

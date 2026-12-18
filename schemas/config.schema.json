@@ -52,6 +52,11 @@
           "type": "boolean",
           "default": true,
           "description": "Enable terminal mouse support"
+        },
+        "theme_dir": {
+          "type": "string",
+          "default": "",
+          "description": "Directory of custom palette TOML files. Empty uses the themes directory under the user config directory; relative paths resolve against the startup directory and ~ expands to the home directory."
         }
       },
       "additionalProperties": false

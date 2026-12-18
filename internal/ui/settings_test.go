@@ -41,17 +41,21 @@ func TestSettingsRowsGroupsAndSearch(t *testing.T) {
 	settingsState.Collapsed = map[string]bool{}
 	settingsState.Search = "theme"
 	rows = settingsVisibleRows()
-	foundTheme := false
+	foundTheme, foundThemeDir := false, false
 	for _, row := range rows {
 		if row.Header {
 			continue
 		}
-		if row.Spec.Key != "theme" {
-			t.Fatalf("search rows include %q, want only theme", row.Spec.Key)
+		switch row.Spec.Key {
+		case "theme":
+			foundTheme = true
+		case "ui.theme_dir":
+			foundThemeDir = true
+		default:
+			t.Fatalf("search rows include %q, want only theme settings", row.Spec.Key)
 		}
-		foundTheme = true
 	}
-	if !foundTheme {
-		t.Fatal("search for theme found no setting row")
+	if !foundTheme || !foundThemeDir {
+		t.Fatalf("search for theme found theme=%v theme_dir=%v, want both", foundTheme, foundThemeDir)
 	}
 }

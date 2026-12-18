@@ -39,6 +39,7 @@ var settingSpecs = []SettingSpec{
 	{Key: "frame_style", Label: "Frame Style", Group: "Appearance", Kind: SettingEnum, Options: []string{"round", "double", "single"}},
 	{Key: "due_color_enabled", Label: "Due Colors", Group: "Appearance", Kind: SettingBool},
 	{Key: "theme", Label: "Theme", Group: "Appearance", Kind: SettingString, Help: "Built-in or custom theme name"},
+	{Key: "ui.theme_dir", Label: "Theme Directory", Group: "Appearance", Kind: SettingString, Help: "Directory of custom palette TOML files (empty uses the user themes directory)"},
 	{Key: "ui.mouse", Label: "Mouse Support", Group: "Input", Kind: SettingBool},
 }
 
@@ -79,6 +80,8 @@ func GetSetting(cfg *TigoConfig, key string) (string, error) {
 		return strconv.FormatBool(cfg.DueColorEnabled), nil
 	case "theme":
 		return cfg.Theme, nil
+	case "ui.theme_dir":
+		return cfg.UI.ThemeDir, nil
 	case "ui.mouse":
 		return strconv.FormatBool(cfg.UI.Mouse), nil
 	default:
@@ -143,12 +146,14 @@ func SetSetting(cfg *TigoConfig, key, value string) error {
 			next.FrameStyle = val
 		}
 	case SettingString:
-		if val == "" {
+		if val == "" && spec.Key != "ui.theme_dir" {
 			return fmt.Errorf("%s must not be empty", spec.Key)
 		}
 		switch spec.Key {
 		case "theme":
 			next.Theme = val
+		case "ui.theme_dir":
+			next.UI.ThemeDir = val
 		}
 	}
 	if err := next.Validate(); err != nil {

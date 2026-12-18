@@ -1,6 +1,6 @@
 # Add named color themes with custom theme files
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 40
 - TAGS: config, theme, ui
 

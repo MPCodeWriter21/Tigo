@@ -11,6 +11,7 @@ import (
 	"github.com/awesome-gocui/gocui"
 
 	"github.com/MPCodeWriter21/Tigo/internal/config"
+	"github.com/MPCodeWriter21/Tigo/internal/ui/theme"
 	"github.com/MPCodeWriter21/Tigo/pkg/logs"
 	"github.com/MPCodeWriter21/Tigo/pkg/task"
 	"github.com/MPCodeWriter21/Tigo/pkg/utils"
@@ -69,10 +70,11 @@ type searchQueryType struct {
 // Run initializes and runs the GUI.
 func Run(root string, conf *config.TigoConfig) error {
 	// Enter Alternate Screen Buffer (hide main terminal content)
-	fmt.Print("\x1b[?1049h")
+	fmt.Print(altScreenEnter)
 
 	tigoRoot = root
 	cfg = conf
+	applyThemeConfig(cfg, true)
 
 	g, err := gocui.NewGui(gocui.OutputTrue, true)
 	if err != nil {
@@ -83,8 +85,8 @@ func Run(root string, conf *config.TigoConfig) error {
 
 	defer func() { g.Cursor = true }()
 	defer g.Close()
-	defer fmt.Print("\x1b[?25h")   // Make cursor visible
-	defer fmt.Print("\x1b[?1049l") // Disable alternate screen
+	defer fmt.Print(showCursor)     // Make cursor visible
+	defer fmt.Print(altScreenLeave) // Disable alternate screen
 
 	logs.RegisterCallback("updateViews", func() {
 		g.Update(updateViews)
@@ -121,8 +123,8 @@ func Run(root string, conf *config.TigoConfig) error {
 		startupErr = nil
 		g.Update(func(g *gocui.Gui) error {
 			return promptMessageBox(g, "Invalid Config",
-				fmt.Sprintf("\x1b[31mConfig file has errors:\x1b[39m\n%s\n\nPress Enter to continue.",
-					err.Error()),
+				activeTheme.Error.Render("Config file has errors:")+
+					fmt.Sprintf("\n%s\n\nPress Enter to continue.", err.Error()),
 				"tasks", false)
 		})
 	}
@@ -148,13 +150,13 @@ func layout(g *gocui.Gui) error {
 	default:
 		return fmt.Errorf("invalid frame style: %s", cfg.FrameStyle)
 	}
+	applyPaletteToGui(g)
 	for _, view := range g.Views() {
 		view.FrameRunes = frameRunes
-		view.SelBgColor = gocui.ColorCyan
-		view.FrameColor = gocui.ColorWhite
+		applyPaletteToView(view)
 	}
 	if currentView := g.CurrentView(); currentView != nil {
-		currentView.FrameColor = gocui.ColorGreen
+		currentView.FrameColor = paletteColor(activeTheme.Palette.Accent)
 	}
 
 	if v, err := g.SetView("tasks", 0, 0, maxX/3-1, maxY-2, 0); err != nil {
@@ -162,7 +164,7 @@ func layout(g *gocui.Gui) error {
 			return err
 		}
 		v.Title = "Tasks"
-		v.FgColor = gocui.ColorWhite
+		applyPaletteToView(v)
 		if _, err := g.SetCurrentView("tasks"); err != nil {
 			return err
 		}
@@ -181,6 +183,7 @@ func layout(g *gocui.Gui) error {
 		}
 		v.Title = "Details"
 		v.Wrap = true
+		applyPaletteToView(v)
 	}
 
 	if hasLogs {
@@ -191,6 +194,7 @@ func layout(g *gocui.Gui) error {
 			}
 			v.Title = "Logs"
 			v.Wrap = false
+			applyPaletteToView(v)
 		}
 	} else {
 		g.DeleteView("logs")
@@ -201,8 +205,7 @@ func layout(g *gocui.Gui) error {
 			return err
 		}
 		v.Frame = false
-		v.BgColor = gocui.ColorBlack
-		v.FgColor = gocui.ColorBlue
+		applyPaletteToView(v)
 	}
 
 	if searchQuery.value != "" {
@@ -213,6 +216,7 @@ func layout(g *gocui.Gui) error {
 			v.Title = "/"
 			v.Wrap = true
 			v.Editable = true
+			applyPaletteToView(v)
 		}
 	}
 
@@ -367,19 +371,18 @@ func updateViews(g *gocui.Gui) error {
 	if len(tasks) > 0 {
 		tasksView.Highlight = true
 		for _, t := range tasks {
-			statusColor := "\x1b[35m" // Magenta
+			statusStyle := activeTheme.Accent
 			switch t.Status {
 			case "OPEN":
-				statusColor = "\x1b[37m" // Yellow
-				if cfg.DueColorEnabled {
-					if dc := utils.DueColor(t.DueDateTime); dc != "" {
-						statusColor = dc
-					}
+				statusStyle = activeTheme.Warning
+				if cfg.DueColorEnabled && t.DueDateTime != nil {
+					statusStyle = dueDateStyle(t.DueDateTime)
 				}
 			case "CLOSED":
-				statusColor = "\x1b[32m" // Green
+				statusStyle = activeTheme.Success
 			}
-			text := fmt.Sprintf(" \x1b[36m[%s%s\x1b[36m]\x1b[39m %s", statusColor, t.Status, t.Title)
+			text := " " + activeTheme.Accent.Render("[") + statusStyle.Render(t.Status) +
+				activeTheme.Accent.Render("]") + " " + t.Title
 			pad := strings.Repeat(" ", max(0, tasksWidth-utils.TextLen(text)))
 			searchedFprintf(tasksView, "%s%s\n", text, pad)
 		}
@@ -396,12 +399,13 @@ func updateViews(g *gocui.Gui) error {
 		tasksView.SetCursor(0, selectedTask-oy)
 	} else {
 		tasksView.Highlight = false
-		fmt.Fprintf(tasksView, "\x1b[31mNo tasks found. [%d deselected]\x1b[39m\n", allTasksCount)
+		writelnThemed(tasksView, activeTheme.Error.Render(fmt.Sprintf("No tasks found. [%d deselected]", allTasksCount)))
 		if searchQuery.value != "" {
-			fmt.Fprintf(tasksView, "Search query: \x1b[32m\"%s\"\x1b[39m\n", searchQuery.value)
+			writelnThemed(tasksView, "Search query: "+activeTheme.Success.Render(fmt.Sprintf("%q", searchQuery.value)))
 		}
-		fmt.Fprintf(tasksView, "Directory: \x1b[32m\"%s\"\x1b[39m\n", tigoRoot)
-		fmt.Fprintln(tasksView, "\n\x1b[34mPress 'n' to create a new task.\x1b[39m")
+		writelnThemed(tasksView, "Directory: "+activeTheme.Success.Render(fmt.Sprintf("%q", tigoRoot)))
+		writelnThemed(tasksView, "")
+		writelnThemed(tasksView, activeTheme.Accent.Render("Press 'n' to create a new task."))
 	}
 
 	// details view
@@ -413,37 +417,35 @@ func updateViews(g *gocui.Gui) error {
 	_, oy = detailsView.Origin()
 	detailsView.Clear()
 	if len(tasks) > 0 && selectedTask >= 0 && selectedTask < len(tasks) {
-		detailsView.FgColor = gocui.ColorWhite
 		t := tasks[selectedTask]
 		showSelection := g.CurrentView() == detailsView
 
-		detailsFprintf(detailsView, cx, cy, showSelection, "ID: \x1b[1;36m%s\x1b[0m", t.ID)
-		detailsFprintf(detailsView, cx, cy, showSelection, "Title: \x1b[1;32m%s\x1b[0m", t.Title)
+		detailsFprintf(detailsView, cx, cy, showSelection, "ID: %s", activeTheme.AccentBold.Render(t.ID))
+		detailsFprintf(detailsView, cx, cy, showSelection, "Title: %s", activeTheme.SuccessBold.Render(t.Title))
 		switch t.Status {
 		case "OPEN":
-			detailsFprintf(detailsView, cx, cy, showSelection, "Status: \x1b[1;37mOPEN\x1b[0m")
+			detailsFprintf(detailsView, cx, cy, showSelection, "Status: %s", activeTheme.WarningBold.Render("OPEN"))
 		case "CLOSED":
-			detailsFprintf(detailsView, cx, cy, showSelection, "Status: \x1b[1;32mCLOSED\x1b[0m")
+			detailsFprintf(detailsView, cx, cy, showSelection, "Status: %s", activeTheme.SuccessBold.Render("CLOSED"))
 		default:
-			detailsFprintf(detailsView, cx, cy, showSelection, "Status: \x1b[1;35m%s\x1b[0m", t.Status)
+			detailsFprintf(detailsView, cx, cy, showSelection, "Status: %s", activeTheme.AccentBold.Render(t.Status))
 		}
-		detailsFprintf(detailsView, cx, cy, showSelection, "Priority: \x1b[1;34m%d\x1b[0m", t.Priority)
+		detailsFprintf(detailsView, cx, cy, showSelection, "Priority: %s", activeTheme.AccentBold.Render(fmt.Sprint(t.Priority)))
 		if t.DueDate != "" {
-			dc := "\x1b[1;33m"
+			dueStyle := activeTheme.WarningBold
 			if cfg.DueColorEnabled {
-				dc += utils.DueColor(t.DueDateTime)
+				dueStyle = dueDateStyle(t.DueDateTime)
 			}
-			detailsFprintf(detailsView, cx, cy, showSelection, "Due Date: %s%s\x1b[0m", dc, t.DueDate)
+			detailsFprintf(detailsView, cx, cy, showSelection, "Due Date: %s", dueStyle.Render(t.DueDate))
 		}
 		tagsStr := ""
 		for _, tag := range t.Tags {
-			tagsStr = fmt.Sprintf("%s\x1b[33;4m%s\x1b[0m ", tagsStr, tag)
+			tagsStr = fmt.Sprintf("%s%s ", tagsStr, activeTheme.TagLink.Render(tag))
 		}
 		detailsFprintf(detailsView, cx, cy, showSelection, "Tags: %s", strings.TrimSpace(tagsStr))
 		detailsFprintf(detailsView, cx, cy, showSelection, "\nDescription:\n%s", t.Description)
 	} else {
-		detailsView.FgColor = gocui.ColorRed
-		fmt.Fprintln(detailsView, "No task selected.")
+		writelnThemed(detailsView, activeTheme.Error.Render("No task selected."))
 	}
 	detailsWidth, detailsHeight := detailsView.Size()
 
@@ -477,18 +479,22 @@ func updateViews(g *gocui.Gui) error {
 		entries := logs.Entries()
 		for _, e := range entries {
 			timeStr := e.Time.Format("15:04:05")
-			var color string
+			levelStyle := activeTheme.Muted
 			switch e.Level {
 			case logs.LevelInfo:
-				color = "\x1b[32m"
+				levelStyle = activeTheme.Success
 			case logs.LevelWarn:
-				color = "\x1b[33m"
+				levelStyle = activeTheme.Warning
 			case logs.LevelError:
-				color = "\x1b[31m"
+				levelStyle = activeTheme.Error
 			case logs.LevelGit:
-				color = "\x1b[36m"
+				levelStyle = activeTheme.Accent
 			}
-			fmt.Fprintf(logsView, "[\x1b[36m%s\x1b[39m] [%s%s\x1b[39m] \x1b[1;37m%s\x1b[0m\n", timeStr, color, e.Level, e.Message)
+			message := utils.AllANSIRegex.ReplaceAllString(e.Message, "")
+			line := activeTheme.Accent.Render("["+timeStr+"]") + " " +
+				levelStyle.Render("["+e.Level.String()+"]") + " " +
+				activeTheme.Strong.Render(message)
+			writelnThemed(logsView, line)
 		}
 		_, logsHeight := logsView.Size()
 		cy = max(cy, logsHeight-3)
@@ -541,11 +547,8 @@ func updateViews(g *gocui.Gui) error {
 	if lastDeletedID != "" {
 		statusText += fmt.Sprintf(" | u: Undo delete %s", lastDeletedID)
 	}
-	statusText += " | " + gitStatusString(g)
-	if statusText != statusBarView.Buffer() {
-		statusBarView.Clear()
-		fmt.Fprint(statusBarView, statusText)
-	}
+	statusBarView.Clear()
+	fmt.Fprint(statusBarView, statusBarStyled(statusText, gitStatusString(g)))
 
 	// help view
 	helpView, err := g.View("help")
@@ -642,33 +645,32 @@ func showDetails(g *gocui.Gui, v *gocui.View) error {
 //	  Blue hyperlinks are TASK(ID)s, yellow hyperlinks are tags.
 //	  They are highlighted with a blue background.
 func highlight(cx *int, line string) string {
-	locs := utils.DetailsRegEx.FindAllStringIndex(line, -1)
+	locs := activeTheme.Markers(line)
 	for i, loc := range locs {
-		if loc[0] >= *cx || i == len(locs)-1 {
-			linePrefix := line[:loc[0]]
+		if loc.Start >= *cx || i == len(locs)-1 {
+			linePrefix := line[:loc.Start]
 			linePrefixClean := utils.AllANSIRegex.ReplaceAllString(linePrefix, "")
 			if len(linePrefixClean) < *cx && i != len(locs)-1 {
 				continue
 			}
 			*cx = len(linePrefixClean)
-			originalColor := line[loc[0]:loc[1]]
 
-			// From `loc[1]` to `first \x1b[0m after loc[1]` or the `end of the line`
-			detailEnd := strings.Index(line[loc[1]:], "\x1b[0m")
+			// From loc.End to the first reset after loc.End or the end of the line.
+			detailEnd := strings.Index(line[loc.End:], theme.Reset())
 			if detailEnd == -1 {
 				detailEnd = len(line)
 			} else {
-				detailEnd += loc[1]
+				detailEnd += loc.End
 			}
 
 			var (
 				highlightColor     string
 				currentDetailType  detailType
-				currentDetailValue = utils.AllANSIRegex.ReplaceAllString(line[loc[1]:detailEnd], "")
+				currentDetailValue = utils.AllANSIRegex.ReplaceAllString(line[loc.End:detailEnd], "")
 			)
-			switch originalColor {
-			case "\x1b[34;4m": // TASK(ID) or URL
-				highlightColor = "\x1b[44;37;4m"
+			switch loc.Kind {
+			case theme.MarkerLink: // TASK(ID) or URL
+				highlightColor = activeTheme.LinkHighlight.Prefix()
 				if utils.TaskRegEx.MatchString(currentDetailValue) {
 					currentDetailType = taskIDDetail
 				} else if utils.URLRegEx.MatchString(currentDetailValue) {
@@ -676,14 +678,14 @@ func highlight(cx *int, line string) string {
 				} else {
 					panic(fmt.Sprintf("invalid hyperlink format: %s", currentDetailValue))
 				}
-			case "\x1b[33;4m": // tag
-				highlightColor = "\x1b[44;33;4m"
+			case theme.MarkerTag: // tag
+				highlightColor = activeTheme.TagHighlight.Prefix()
 				currentDetailType = tagDetail
-			case "\x1b[32;4m": // file path
-				highlightColor = "\x1b[44;32;4m"
+			case theme.MarkerFile: // file path
+				highlightColor = activeTheme.FileHighlight.Prefix()
 				currentDetailType = filePathDetail
 			default: // normal detail
-				highlightColor = "\x1b[46;30m"
+				highlightColor = activeTheme.DetailHighlight.Prefix()
 				currentDetailType = normalDetail
 			}
 
@@ -693,7 +695,7 @@ func highlight(cx *int, line string) string {
 				detailLine: line,
 			}
 
-			line = linePrefix + highlightColor + line[loc[1]:]
+			line = linePrefix + highlightColor + line[loc.End:]
 			break
 		}
 	}
@@ -710,20 +712,18 @@ func detailsFprintfLine(v *gocui.View, cx, cy *int, showSelection bool, format s
 	}
 	y -= 1 // Convert to 0-based index
 
-	// Highlight TASK(ID) pattern with blue foreground and underline
+	// Highlight TASK(ID) pattern and URLs with the palette's link style.
 	line = utils.TaskRegEx.ReplaceAllStringFunc(line, func(match string) string {
-		return fmt.Sprintf("\x1b[34;4m%s\x1b[0m", match)
+		return activeTheme.Link.Render(match)
 	})
-	// URLs are highlighted the same way
 	line = utils.URLRegEx.ReplaceAllStringFunc(line, func(match string) string {
-		return fmt.Sprintf("\x1b[34;4m%s\x1b[0m", match)
+		return activeTheme.Link.Render(match)
 	})
 
-	// Highlight file path patterns with green foreground and underline
-	// E.g. `./path/to/file` or `../path/to/file`
-	// These paths are relative to the current tasks's directory
+	// Highlight relative file path patterns with the palette's file style.
+	// These paths are relative to the current task's directory.
 	line = utils.FilePathRegEx.ReplaceAllStringFunc(line, func(match string) string {
-		return fmt.Sprintf("\x1b[32;4m%s\x1b[0m", match)
+		return activeTheme.FileLink.Render(match)
 	})
 
 	if y == *cy && showSelection {
@@ -736,7 +736,7 @@ func detailsFprintfLine(v *gocui.View, cx, cy *int, showSelection bool, format s
 				value:      line,
 				detailLine: line,
 			}
-			line += "\x1b[46m \x1b[49m"
+			line += activeTheme.DetailHighlight.Render(" ")
 		}
 		currentDetail.value = strings.TrimSpace(utils.AllANSIRegex.ReplaceAllString(currentDetail.value, ""))
 	}
@@ -756,7 +756,7 @@ func detailsFprintf(v *gocui.View, cx, cy *int, showSelection bool, format strin
 func copyDetail(g *gocui.Gui, v *gocui.View) error {
 	if currentDetail.value != "" {
 		clipboard.WriteAll(currentDetail.value)
-		logs.Append(logs.LevelInfo, "Copied to clipboard: \x1b[32m%q\x1b[39m", currentDetail.value)
+		logs.Append(logs.LevelInfo, "Copied to clipboard: %q", currentDetail.value)
 	}
 	return nil
 }
@@ -766,9 +766,9 @@ func copyDetail(g *gocui.Gui, v *gocui.View) error {
 func detailsLeft(g *gocui.Gui, v *gocui.View) error {
 	cx, cy := v.Cursor()
 	// Find the first Bold ANSI escape code before cx and move the cursor to it
-	locs := utils.DetailsRegEx.FindAllStringIndex(currentDetail.detailLine, -1)
+	locs := activeTheme.Markers(currentDetail.detailLine)
 	for i := len(locs) - 1; i >= 0; i-- {
-		cleanPrefix := utils.AllANSIRegex.ReplaceAllString(currentDetail.detailLine[:locs[i][0]], "")
+		cleanPrefix := utils.AllANSIRegex.ReplaceAllString(currentDetail.detailLine[:locs[i].Start], "")
 		if len(cleanPrefix) < cx {
 			return v.SetCursor(len(cleanPrefix)-1, cy)
 		}
@@ -781,10 +781,10 @@ func detailsLeft(g *gocui.Gui, v *gocui.View) error {
 func detailsRight(g *gocui.Gui, v *gocui.View) error {
 	cx, cy := v.Cursor()
 	// Find the first Bold ANSI escape code after cx and move the cursor to it
-	locs := utils.DetailsRegEx.FindAllStringIndex(currentDetail.detailLine, -1)
+	locs := activeTheme.Markers(currentDetail.detailLine)
 	for _, loc := range locs {
-		cleanPrefix := utils.AllANSIRegex.ReplaceAllString(currentDetail.detailLine[:loc[0]], "")
-		if loc[0] > cx {
+		cleanPrefix := utils.AllANSIRegex.ReplaceAllString(currentDetail.detailLine[:loc.Start], "")
+		if loc.Start > cx {
 			if len(cleanPrefix) <= cx {
 				continue
 			}
@@ -809,7 +809,7 @@ func followDetail(g *gocui.Gui, v *gocui.View) error {
 		}
 		t, err := task.Parse(taskID, filepath.Join(tigoRoot, taskID, "TASK.md"))
 		if err != nil {
-			return promptMessageBox(g, "Task Not Found", fmt.Sprintf("\x1b[31mTask \x1b[34m`%s`\x1b[31m was not found!", taskID), "details", false)
+			return promptMessageBox(g, "Task Not Found", activeTheme.Error.Render("Task ")+activeTheme.Accent.Render(fmt.Sprintf("`%s`", taskID))+activeTheme.Error.Render(" was not found!"), "details", false)
 		}
 		tasks = append(tasks, t)
 		setSelectedTask(len(tasks) - 1)
@@ -826,10 +826,11 @@ func followDetail(g *gocui.Gui, v *gocui.View) error {
 		if err != nil && err != gocui.ErrUnknownView {
 			return err
 		}
+		applyPaletteToView(searchView)
 		searchView.Title = "/"
 		searchView.Wrap = true
 		searchView.Clear()
-		fmt.Fprint(searchView, tag)
+		writeThemed(searchView, tag)
 		searchView.SetCursor(len(tag), 0)
 		g.SetCurrentView("tasks")
 		if err := applyTaskFilters(); err != nil {
@@ -843,7 +844,7 @@ func followDetail(g *gocui.Gui, v *gocui.View) error {
 		filePath := filepath.Join(taskDir, currentDetail.value)
 		err := utils.OpenFile(filePath)
 		if err == os.ErrNotExist {
-			return promptMessageBox(g, "File Not Found", fmt.Sprintf("\x1b[31mFile \x1b[34m`%s`\x1b[31m was not found!", filePath), "details", false)
+			return promptMessageBox(g, "File Not Found", activeTheme.Error.Render("File ")+activeTheme.Accent.Render(fmt.Sprintf("`%s`", filePath))+activeTheme.Error.Render(" was not found!"), "details", false)
 		}
 		return err
 	case urlDetail:

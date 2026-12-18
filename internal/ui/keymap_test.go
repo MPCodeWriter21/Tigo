@@ -71,10 +71,10 @@ func TestHelpEntriesFilterByViewAndReflectOverrides(t *testing.T) {
 	}
 
 	message, _ := buildHelpMessage(tasksEntries)
-	if !strings.Contains(message, "\x1b[1;33mx\x1b[0m") || !strings.Contains(message, "Move down") {
+	if !strings.Contains(message, activeTheme.HelpKey.Render("x")) || !strings.Contains(message, "Move down") {
 		t.Fatalf("help output missing effective override:\n%s", message)
 	}
-	if strings.Contains(message, "Follow the selected detail") || strings.Contains(message, "\x1b[1;33mz\x1b[0m") {
+	if strings.Contains(message, "Follow the selected detail") || strings.Contains(message, activeTheme.HelpKey.Render("z")) {
 		t.Fatalf("help output leaked details shortcut:\n%s", message)
 	}
 

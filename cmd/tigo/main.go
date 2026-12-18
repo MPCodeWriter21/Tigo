@@ -107,6 +107,10 @@ func main() {
 		fmt.Println("show_closed: false       # Whether to show closed tasks in the list by default")
 		fmt.Println("due_color_enabled: true  # Whether to color the due date based on how close it is")
 		fmt.Println("tag_sort_order: none     # Sort tags: none, alphabetical, reverse-alphabetical, length, reverse-length")
+		fmt.Println("theme: default           # Built-in or custom theme name")
+		fmt.Println("ui:")
+		fmt.Println("  mouse: true            # Enable terminal mouse support")
+		fmt.Println("  theme_dir: \"\"           # Directory of custom palette TOML files (empty uses the user themes directory)")
 		os.Exit(0)
 	}
 

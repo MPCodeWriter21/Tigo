@@ -233,6 +233,7 @@ func renderContextMenu(g *gocui.Gui) error {
 	taskMenu.ViewX, taskMenu.ViewY, taskMenu.ViewX1, taskMenu.ViewY1 = x0, y0, x1, y1
 
 	v, err := g.SetView("contextMenu", x0, y0, x1, y1, 0)
+	applyPaletteToView(v)
 	if err != nil && err != gocui.ErrUnknownView {
 		return err
 	}
@@ -245,17 +246,19 @@ func renderContextMenu(g *gocui.Gui) error {
 		if i == taskMenu.Selected {
 			prefix = "> "
 		}
-		style := "\x1b[37m"
-		if item.Disabled {
-			style = "\x1b[90m"
-		} else if item.Danger {
-			style = "\x1b[31m"
-		}
-		line := fmt.Sprintf("%s%s%s\x1b[0m", prefix, style, item.Label)
+		var line string
 		if i == taskMenu.Selected {
-			line = "\x1b[7m" + line + "\x1b[27m"
+			line = activeTheme.Selected.Render(prefix + item.Label)
+		} else {
+			style := activeTheme.Body
+			if item.Disabled {
+				style = activeTheme.Muted
+			} else if item.Danger {
+				style = activeTheme.Error
+			}
+			line = activeTheme.Body.Render(prefix) + style.Render(item.Label)
 		}
-		fmt.Fprintln(v, line)
+		writelnThemed(v, line)
 	}
 	g.SetViewOnTop("contextMenu")
 	if _, err := g.SetCurrentView("contextMenu"); err != nil {

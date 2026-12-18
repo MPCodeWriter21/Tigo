@@ -14,7 +14,8 @@ import (
 
 // UIConfig contains display and input settings for the TUI.
 type UIConfig struct {
-	Mouse bool `yaml:"mouse"` // true enables mouse support (default true)
+	Mouse    bool   `yaml:"mouse"`               // true enables mouse support (default true)
+	ThemeDir string `yaml:"theme_dir,omitempty"` // directory of custom palette TOML files; empty uses the user config themes directory
 }
 
 type TigoConfig struct {

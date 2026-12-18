@@ -197,7 +197,44 @@ frame_style: round       # The style of the frames (round, double, single)
 show_closed: false       # Whether to show closed tasks in the list by default
 due_color_enabled: true  # Whether to color the due date based on how close it is
 tag_sort_order: none     # Sort tags: none, alphabetical, reverse-alphabetical, length, reverse-length
+theme: default           # Built-in or custom theme name
+ui:
+  mouse: true            # Enable terminal mouse support
+  theme_dir: ""          # Custom theme TOML directory; empty uses the user config themes directory
 ```
+
+Themes
+------
+
+Tigo includes named color themes: `digo-dark` (default), `digo-light`,
+`catppuccin-mocha`, `catppuccin-latte`, `dracula`, `nord`, `gruvbox-dark`,
+`gruvbox-light`, `solarized-dark`, `solarized-light`, `tokyo-night`,
+`one-dark`, and `monokai`. Set `theme` in `config.yaml` and press `Alt+R` to
+apply changes. Unknown theme names fall back to the default palette with a
+warning in the status bar and logs.
+
+Custom themes are TOML files in `ui.theme_dir` (empty uses
+`<user-config-dir>/tigo/themes`; relative paths resolve against the startup
+directory; `~` expands to the home directory). Each file defines ten required
+colors and rejects unknown fields:
+
+```toml
+name = "my-theme"
+description = "Optional description"
+background = "#101820"
+foreground = "#f0f4f8"
+accent = "#22aaff"
+muted = "#7f8fa6"
+border = "#2b3a4a"
+selection = "#1d3b5c"
+selected = "#19324e"
+error = "#ff5566"
+success = "#55cc88"
+warning = "#ffcc44"
+```
+
+Colors use `#rgb` or `#rrggbb`. Invalid theme files are skipped and reported
+without blocking startup. See [docs/THEMES.md](docs/THEMES.md) for details.
 
 Git Integration
 ---------------
