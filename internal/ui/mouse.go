@@ -545,11 +545,74 @@ func mouseEnabled() bool {
 	return cfg != nil && cfg.UI.Mouse
 }
 
+// modalGroup describes the topmost blocking dialog and the views that belong
+// to it. Mouse events outside allowed views are consumed by the event filter.
+type modalGroup struct {
+	name    string
+	allowed map[string]bool
+}
+
+func viewExists(g *gocui.Gui, name string) bool {
+	_, err := g.View(name)
+	return err == nil
+}
+
+func allowSet(names ...string) map[string]bool {
+	out := make(map[string]bool, len(names))
+	for _, name := range names {
+		out[name] = true
+	}
+	return out
+}
+
+// activeModal returns the topmost blocking dialog. Nested message boxes win
+// over the dialog that opened them.
+func activeModal(g *gocui.Gui) (modalGroup, bool) {
+	cur := g.CurrentView()
+	if cur == nil {
+		return modalGroup{}, false
+	}
+	switch cur.Name() {
+	case "messageBox":
+		return modalGroup{name: "messageBox", allowed: allowSet("messageBox")}, true
+	case "deleteDialog":
+		return modalGroup{name: "deleteDialog", allowed: allowSet("deleteDialog")}, true
+	case "settingsInput":
+		return modalGroup{name: "settingsInput", allowed: allowSet("settingsInput")}, true
+	case "settings":
+		return modalGroup{name: "settings", allowed: allowSet("settings")}, true
+	case "taskDialogTitle", "taskDialogDescription", "taskDialogPriority", "taskDialogDueDate", "taskDialogTags":
+		return modalGroup{name: "taskDialog", allowed: allowSet(
+			"taskDialogTitle", "taskDialogDescription", "taskDialogPriority", "taskDialogDueDate", "taskDialogTags")}, true
+	case "commitFiles", "commitSubject", "commitBody":
+		return modalGroup{name: "commit", allowed: allowSet("commitFiles", "commitSubject", "commitBody")}, true
+	case "branches":
+		return modalGroup{name: "branches", allowed: allowSet("branches")}, true
+	case "sort":
+		return modalGroup{name: "sort", allowed: allowSet("sort")}, true
+	}
+	return modalGroup{}, false
+}
+
 // mouseEventFilter runs before gocui's cursor placement and keybinding
 // dispatch. It keeps mouse support fully inert when disabled and provides a
 // single place for modal/popup routing.
 func mouseEventFilter(g *gocui.Gui, ev *gocui.MouseEvent) {
 	if !mouseEnabled() {
+		ev.Handled = true
+		return
+	}
+	if modal, ok := activeModal(g); ok {
+		if ev.View == nil {
+			ev.Handled = true
+			return
+		}
+		name := ev.View.Name()
+		// Popup views layered over a modal are allowed to keep their own
+		// handlers working.
+		if modal.allowed[name] || name == "autoComplete" || name == "contextMenu" || name == "help" {
+			return
+		}
 		ev.Handled = true
 	}
 }

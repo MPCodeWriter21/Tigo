@@ -726,9 +726,34 @@ func submitSort(g *gocui.Gui, v *gocui.View) error {
 	return reloadTasks(g, v)
 }
 
+type messageBoxOrigin struct {
+	view   string
+	cx, cy int
+	ox, oy int
+	valid  bool
+	cursor bool
+}
+
+var messageBoxOrigins []messageBoxOrigin
+
 func promptMessageBox(g *gocui.Gui, title, message, focusView string, focusCursor bool) error {
 	if focusView == "" {
-		focusView = g.CurrentView().Name()
+		if cur := g.CurrentView(); cur != nil && cur.Name() != "messageBox" {
+			focusView = cur.Name()
+		}
+	}
+	if focusView == "" || focusView == "messageBox" {
+		if len(messageBoxOrigins) > 0 {
+			focusView = messageBoxOrigins[len(messageBoxOrigins)-1].view
+		} else {
+			focusView = "tasks"
+		}
+	}
+	origin := messageBoxOrigin{view: focusView, cursor: focusCursor}
+	if originView, err := g.View(focusView); err == nil {
+		origin.cx, origin.cy = originView.Cursor()
+		origin.ox, origin.oy = originView.Origin()
+		origin.valid = true
 	}
 	maxX, maxY := g.Size()
 	width := 0
@@ -748,17 +773,36 @@ func promptMessageBox(g *gocui.Gui, title, message, focusView string, focusCurso
 		v.Title = title
 		v.Editable = false
 		writeThemed(v, message)
-		// We set the keybindings every time and clear them upon closing the message box to ensure that they always take the set the correct focusView and focusCursor values
-		closeBox := deleteViewAndSetCurrent(focusView, focusCursor, true)
-		g.SetKeybinding(
-			"messageBox", gocui.KeyEnter, gocui.ModNone,
-			closeBox)
-		g.SetKeybinding(
-			"messageBox", gocui.KeyEsc, gocui.ModNone,
-			closeBox)
-		g.SetKeybinding(
-			"messageBox", gocui.MouseLeft, gocui.ModNone,
-			closeBox)
+		messageBoxOrigins = append(messageBoxOrigins, origin)
+		closeBox := func(g *gocui.Gui, v *gocui.View) error {
+			if len(messageBoxOrigins) > 0 {
+				origin = messageBoxOrigins[len(messageBoxOrigins)-1]
+				messageBoxOrigins = messageBoxOrigins[:len(messageBoxOrigins)-1]
+			}
+			g.Cursor = origin.cursor
+			g.DeleteKeybindings("messageBox")
+			if err := g.DeleteView("messageBox"); err != nil {
+				return err
+			}
+			if _, err := g.SetCurrentView(origin.view); err != nil {
+				if _, fallbackErr := g.SetCurrentView("tasks"); fallbackErr != nil {
+					return fallbackErr
+				}
+			}
+			if err := updateViews(g); err != nil {
+				return err
+			}
+			if origin.valid {
+				if ov, err := g.View(origin.view); err == nil {
+					_ = ov.SetOrigin(origin.ox, origin.oy)
+					_ = ov.SetCursor(origin.cx, origin.cy)
+				}
+			}
+			return nil
+		}
+		g.SetKeybinding("messageBox", gocui.KeyEnter, gocui.ModNone, closeBox)
+		g.SetKeybinding("messageBox", gocui.KeyEsc, gocui.ModNone, closeBox)
+		g.SetKeybinding("messageBox", gocui.MouseLeft, gocui.ModNone, closeBox)
 	}
 	_, err := g.SetCurrentView("messageBox")
 	return err

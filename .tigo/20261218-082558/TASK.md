@@ -1,6 +1,6 @@
 # Trap mouse focus inside active modal dialogs
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 85
 - TAGS: ui, mouse, modal
 
