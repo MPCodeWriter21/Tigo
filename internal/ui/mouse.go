@@ -531,9 +531,24 @@ func mouseWheelDown(g *gocui.Gui, v *gocui.View) error {
 	return handleMouseWheel(g, v, 1)
 }
 
+// mouseEnabled reports whether mouse interaction is enabled by config.
+func mouseEnabled() bool {
+	return cfg != nil && cfg.UI.Mouse
+}
+
+// mouseEventFilter runs before gocui's cursor placement and keybinding
+// dispatch. It keeps mouse support fully inert when disabled and provides a
+// single place for modal/popup routing.
+func mouseEventFilter(g *gocui.Gui, ev *gocui.MouseEvent) {
+	if !mouseEnabled() {
+		ev.Handled = true
+	}
+}
+
 // initMouseBindings registers mouse handlers. The handlers are no-ops when
 // cfg.UI.Mouse is false, which keeps mouse support fully opt-out.
 func initMouseBindings(g *gocui.Gui) error {
+	g.SetMouseFilter(mouseEventFilter)
 	bind := func(view string, key any, handler func(*gocui.Gui, *gocui.View) error) error {
 		if err := g.SetKeybinding(view, key, gocui.ModNone, handler); err != nil {
 			return fmt.Errorf("bind mouse %v to view %q: %w", key, view, err)
