@@ -440,18 +440,27 @@ func mouseSortLeft(g *gocui.Gui, v *gocui.View) error {
 }
 
 func deleteDialogMouseLeft(g *gocui.Gui, v *gocui.View) error {
-	if !cfg.UI.Mouse {
+	if !mouseEnabled() {
 		return nil
 	}
 	line, err := v.Line(0)
 	if err != nil {
+		return nil
+	}
+	confirm, cancel, hasConfirm, hasCancel := deleteDialogButtons(line)
+	cx, cy := clickCell(g, v)
+	ox, oy := v.Origin()
+	if cy+oy != 0 {
+		return nil
+	}
+	col := cx + ox
+	if hasConfirm && confirm.contains(col) {
 		return submitDeleteTask(g, v)
 	}
-	cx, _ := v.Cursor()
-	if idx := strings.Index(line, "[Esc]"); idx >= 0 && cx >= idx {
+	if hasCancel && cancel.contains(col) {
 		return deleteViewDefault(g, v)
 	}
-	return submitDeleteTask(g, v)
+	return nil
 }
 
 func mouseGlobalLeft(g *gocui.Gui, v *gocui.View) error {

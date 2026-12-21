@@ -1,6 +1,6 @@
 # Make delete confirmation click-safe with explicit button hitboxes
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 90
 - TAGS: ui, mouse, data-safety
 
