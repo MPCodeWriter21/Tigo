@@ -1,6 +1,6 @@
 # Target context menu actions to the right-clicked task
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 80
 - TAGS: ui, mouse, data-safety
 

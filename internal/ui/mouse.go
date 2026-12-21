@@ -8,6 +8,8 @@ import (
 	"github.com/awesome-gocui/gocui"
 
 	"github.com/MPCodeWriter21/Tigo/pkg/db"
+	"github.com/MPCodeWriter21/Tigo/pkg/logs"
+	"github.com/MPCodeWriter21/Tigo/pkg/task"
 )
 
 // actionChip is one clickable bracket in the footer action bar.
@@ -89,6 +91,7 @@ func runActionBarAction(g *gocui.Gui, v *gocui.View, action string) error {
 // contextMenuItem is one entry in the right-click context menu.
 type contextMenuItem struct {
 	Label    string
+	ActionID string
 	Action   func(*gocui.Gui, *gocui.View) error
 	Disabled bool
 	Danger   bool
@@ -103,25 +106,24 @@ func hasTrash() bool {
 	return err == nil && entry != nil
 }
 
-// taskContextMenuItems builds the task context menu.
+// taskContextMenuItems builds the task context menu. Actions use explicit
+// IDs so execution can resolve the captured target by ID rather than relying
+// on ambient selection or the menu view.
 func taskContextMenuItems() []contextMenuItem {
 	return []contextMenuItem{
-		{Label: "Open", Action: showDetails},
-		{Label: "Edit", Action: promptEditTask},
-		{Label: "Toggle Status", Action: func(g *gocui.Gui, v *gocui.View) error {
-			if err := toggleTaskStatus(g, v); err != nil {
-				return err
-			}
-			return reloadTasks(g, v)
-		}},
-		{Label: "Copy", Action: copyLine},
-		{Label: "Undo Delete", Action: undoDelete, Disabled: !hasTrash()},
-		{Label: "Delete", Action: promptDeleteTask, Danger: true},
+		{Label: "Open", ActionID: "task-open"},
+		{Label: "Edit", ActionID: "task-edit"},
+		{Label: "Toggle Status", ActionID: "task-toggle"},
+		{Label: "Copy", ActionID: "task-copy"},
+		{Label: "Undo Delete", ActionID: "undo", Disabled: !hasTrash()},
+		{Label: "Delete", ActionID: "task-delete", Danger: true},
 	}
 }
 
 type contextMenuState struct {
 	Active           bool
+	Kind             string
+	OriginView       string
 	AnchorX, AnchorY int
 	Items            []contextMenuItem
 	Selected         int
@@ -210,12 +212,14 @@ func openTaskContextMenu(g *gocui.Gui, x, y int) error {
 		selected = 0
 	}
 	taskMenu = contextMenuState{
-		Active:   true,
-		AnchorX:  x,
-		AnchorY:  y,
-		Items:    items,
-		Selected: selected,
-		TaskID:   tasks[selectedTask].ID,
+		Active:     true,
+		Kind:       "task",
+		OriginView: "tasks",
+		AnchorX:    x,
+		AnchorY:    y,
+		Items:      items,
+		Selected:   selected,
+		TaskID:     tasks[selectedTask].ID,
 	}
 	return renderContextMenu(g)
 }
@@ -277,7 +281,13 @@ func closeContextMenu(g *gocui.Gui) error {
 		return err
 	}
 	if g.CurrentView() != nil && g.CurrentView().Name() == "contextMenu" {
-		if _, err := g.SetCurrentView("tasks"); err != nil {
+		origin := "tasks"
+		if taskMenu.OriginView != "" {
+			if _, err := g.View(taskMenu.OriginView); err == nil {
+				origin = taskMenu.OriginView
+			}
+		}
+		if _, err := g.SetCurrentView(origin); err != nil {
 			return err
 		}
 	}
@@ -310,18 +320,91 @@ func contextMenuMove(g *gocui.Gui, delta int) error {
 func contextMenuDown(g *gocui.Gui, _ *gocui.View) error { return contextMenuMove(g, 1) }
 func contextMenuUp(g *gocui.Gui, _ *gocui.View) error   { return contextMenuMove(g, -1) }
 
+func findTaskIndexByID(id string) int {
+	for i, t := range tasks {
+		if t.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func copyTaskTarget(g *gocui.Gui, t *task.Task) error {
+	if t == nil {
+		return nil
+	}
+	line := strings.TrimSpace(fmt.Sprintf("[%s] %s", t.Status, t.Title))
+	if line == "" {
+		return nil
+	}
+	_ = clipboardWrite(line)
+	logs.Append(logs.LevelInfo, "Copied line to clipboard: %q", line)
+	return nil
+}
+
+func executeContextMenuAction(g *gocui.Gui, state contextMenuState, item contextMenuItem) error {
+	if item.Disabled {
+		return nil
+	}
+	if item.ActionID == "undo" {
+		tasksView, err := g.View("tasks")
+		if err != nil {
+			return err
+		}
+		if item.Action != nil {
+			return item.Action(g, tasksView)
+		}
+		return undoDelete(g, tasksView)
+	}
+	index := findTaskIndexByID(state.TaskID)
+	if index < 0 {
+		// Target disappeared or was filtered away; close safely without
+		// acting on whatever task happens to be selected now.
+		return nil
+	}
+	setSelectedTask(index)
+	if err := updateViews(g); err != nil {
+		return err
+	}
+	tasksView, err := g.View("tasks")
+	if err != nil {
+		return err
+	}
+	switch item.ActionID {
+	case "task-open":
+		return showDetails(g, tasksView)
+	case "task-edit":
+		return promptEditTask(g, tasksView)
+	case "task-toggle":
+		if err := toggleTaskStatus(g, tasksView); err != nil {
+			return err
+		}
+		return reloadTasks(g, tasksView)
+	case "task-copy":
+		return copyTaskTarget(g, tasks[index])
+	case "task-delete":
+		return promptDeleteTask(g, tasksView)
+	default:
+		if item.Action != nil {
+			return item.Action(g, tasksView)
+		}
+	}
+	return nil
+}
+
 func contextMenuExecute(g *gocui.Gui, v *gocui.View) error {
-	if !taskMenu.Active || taskMenu.Selected < 0 || taskMenu.Selected >= len(taskMenu.Items) {
+	if !mouseEnabled() || !taskMenu.Active || taskMenu.Selected < 0 || taskMenu.Selected >= len(taskMenu.Items) {
 		return nil
 	}
 	item := taskMenu.Items[taskMenu.Selected]
-	if item.Disabled || item.Action == nil {
+	if item.Disabled || (item.ActionID == "" && item.Action == nil) {
 		return nil
 	}
+	state := taskMenu
 	if err := closeContextMenu(g); err != nil {
 		return err
 	}
-	return item.Action(g, v)
+	return executeContextMenuAction(g, state, item)
 }
 
 func contextMenuMouseLeft(g *gocui.Gui, v *gocui.View) error {
@@ -501,17 +584,22 @@ func mouseGlobalRight(g *gocui.Gui, v *gocui.View) error {
 	if v.Name() == "contextMenu" {
 		return nil
 	}
+	if v.Name() != "tasks" {
+		if taskMenu.Active {
+			return closeContextMenu(g)
+		}
+		return nil
+	}
+	// Capture the clicked row before closing any open menu: closeContextMenu
+	// refreshes tasks and resets its cursor to the old selection.
+	_, cy := v.Cursor()
+	_, oy := v.Origin()
+	row := oy + cy
 	if taskMenu.Active {
 		if err := closeContextMenu(g); err != nil {
 			return err
 		}
 	}
-	if v.Name() != "tasks" {
-		return nil
-	}
-	_, cy := v.Cursor()
-	_, oy := v.Origin()
-	row := oy + cy
 	if row < 0 || row >= len(tasks) {
 		return nil
 	}
@@ -635,6 +723,13 @@ func mouseEventFilter(g *gocui.Gui, ev *gocui.MouseEvent) {
 			return
 		}
 		ev.Handled = true
+		return
+	}
+	if taskMenu.Active && (ev.View == nil || ev.View.Name() != "contextMenu") {
+		switch ev.Key {
+		case gocui.MouseWheelUp, gocui.MouseWheelDown, gocui.MouseWheelLeft, gocui.MouseWheelRight:
+			ev.Handled = true
+		}
 	}
 }
 

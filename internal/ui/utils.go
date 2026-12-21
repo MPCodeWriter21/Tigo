@@ -17,7 +17,10 @@ import (
 	"github.com/MPCodeWriter21/Tigo/pkg/utils"
 )
 
-var killedText string
+var (
+	killedText     string
+	clipboardWrite = clipboard.WriteAll
+)
 
 func doNothing(g *gocui.Gui, v *gocui.View) error { return nil }
 
@@ -94,7 +97,7 @@ func copyLine(g *gocui.Gui, v *gocui.View) error {
 	if line == "" {
 		return nil
 	}
-	clipboard.WriteAll(line)
+	clipboardWrite(line)
 	logs.Append(logs.LevelInfo, "Copied line to clipboard: %q", line)
 	return nil
 }

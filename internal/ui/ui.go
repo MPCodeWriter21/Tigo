@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/atotto/clipboard"
 	"github.com/awesome-gocui/gocui"
 
 	"github.com/MPCodeWriter21/Tigo/internal/config"
@@ -755,7 +754,7 @@ func detailsFprintf(v *gocui.View, cx, cy *int, showSelection bool, format strin
 // Yank the currently selected detail to the clipboard
 func copyDetail(g *gocui.Gui, v *gocui.View) error {
 	if currentDetail.value != "" {
-		clipboard.WriteAll(currentDetail.value)
+		clipboardWrite(currentDetail.value)
 		logs.Append(logs.LevelInfo, "Copied to clipboard: %q", currentDetail.value)
 	}
 	return nil
