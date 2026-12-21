@@ -1,6 +1,6 @@
 # Add click-to-focus and caret placement for editable views
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 80
 - TAGS: ui, mouse, editor
 

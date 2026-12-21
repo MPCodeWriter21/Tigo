@@ -463,6 +463,27 @@ func deleteDialogMouseLeft(g *gocui.Gui, v *gocui.View) error {
 	return nil
 }
 
+// mouseEditableLeft focuses an editable view and places its caret at the
+// clicked text position, translating wrapped visual cells to logical offsets.
+func mouseEditableLeft(g *gocui.Gui, v *gocui.View) error {
+	if !mouseEnabled() || v == nil {
+		return nil
+	}
+	if taskMenu.Active {
+		return closeContextMenu(g)
+	}
+	cellX, cellY := clickCell(g, v)
+	pos := mapViewCellToBuffer(v, cellX, cellY)
+	if _, err := g.SetCurrentView(v.Name()); err != nil {
+		return err
+	}
+	g.Cursor = true
+	if err := v.SetCursor(pos.col, pos.line); err != nil {
+		return err
+	}
+	return nil
+}
+
 func mouseGlobalLeft(g *gocui.Gui, v *gocui.View) error {
 	if !cfg.UI.Mouse {
 		return nil
@@ -644,6 +665,14 @@ func initMouseBindings(g *gocui.Gui) error {
 	}
 	if err := bind("deleteDialog", gocui.MouseLeft, deleteDialogMouseLeft); err != nil {
 		return err
+	}
+	for _, name := range []string{
+		"taskDialogTitle", "taskDialogDescription", "taskDialogPriority", "taskDialogDueDate", "taskDialogTags",
+		"search", "settingsInput", "commitSubject", "commitBody",
+	} {
+		if err := bind(name, gocui.MouseLeft, mouseEditableLeft); err != nil {
+			return err
+		}
 	}
 	if err := bind("contextMenu", gocui.MouseLeft, contextMenuMouseLeft); err != nil {
 		return err
