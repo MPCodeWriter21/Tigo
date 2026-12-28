@@ -12,7 +12,7 @@ func TestBuiltinRegistryAndLookup(t *testing.T) {
 
 	names := Names()
 	for _, want := range []string{
-		"digo-dark", "digo-light", "catppuccin-mocha", "catppuccin-latte",
+		"classic", "digo-dark", "digo-light", "catppuccin-mocha", "catppuccin-latte",
 		"dracula", "nord", "gruvbox-dark", "gruvbox-light",
 		"solarized-dark", "solarized-light", "tokyo-night", "one-dark", "monokai",
 	} {
@@ -21,17 +21,20 @@ func TestBuiltinRegistryAndLookup(t *testing.T) {
 		}
 	}
 
-	if Default().Name != "digo-dark" {
-		t.Fatalf("Default().Name = %q, want digo-dark", Default().Name)
+	if Default().Name != "classic" {
+		t.Fatalf("Default().Name = %q, want classic", Default().Name)
 	}
-	for _, query := range []string{"default", "DEFAULT", "digo-dark", "DIGO-DARK", " nord "} {
+	for _, query := range []string{"default", "DEFAULT", "classic", "CLASSIC", "digo-dark", "DIGO-DARK", " nord "} {
 		if _, ok := Get(query); !ok {
 			t.Fatalf("Get(%q) failed, want found", query)
 		}
 	}
 	palette, ok := Get("default")
-	if !ok || palette.Name != "digo-dark" {
-		t.Fatalf("Get(default) = %q, %v; want digo-dark, true", palette.Name, ok)
+	if !ok || palette.Name != "classic" {
+		t.Fatalf("Get(default) = %q, %v; want classic, true", palette.Name, ok)
+	}
+	if !palette.Classic() {
+		t.Fatal("default palette should use the classic ANSI variant")
 	}
 	if _, ok := Get("not-a-theme"); ok {
 		t.Fatal("Get(not-a-theme) succeeded, want unknown")
@@ -55,7 +58,7 @@ func TestResolveFallsBackToDefaultWithWarning(t *testing.T) {
 	if palette.Name != Default().Name {
 		t.Fatalf("fallback palette = %q, want %q", palette.Name, Default().Name)
 	}
-	if !strings.Contains(warning, `unknown theme "does-not-exist"`) || !strings.Contains(warning, "digo-dark") {
+	if !strings.Contains(warning, `unknown theme "does-not-exist"`) || !strings.Contains(warning, Default().Name) {
 		t.Fatalf("fallback warning = %q", warning)
 	}
 	if _, warning := Resolve("DRACULA"); warning != "" {

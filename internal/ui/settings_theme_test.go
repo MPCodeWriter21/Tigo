@@ -46,7 +46,7 @@ func TestSettingsThemeSelectorShowsOptionsAndApplies(t *testing.T) {
 		t.Fatalf("theme choices = %v, want all registered themes %v", settingsThemeChoices, theme.Names())
 	}
 	buf := v.Buffer()
-	for _, want := range []string{"default", "digo-dark", "dracula", "my-custom-theme"} {
+	for _, want := range []string{"default", "classic", "digo-dark", "dracula", "my-custom-theme"} {
 		if !strings.Contains(buf, want) {
 			t.Fatalf("theme selector missing option %q in %q", want, buf)
 		}

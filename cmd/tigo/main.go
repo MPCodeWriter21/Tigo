@@ -107,7 +107,7 @@ func main() {
 		fmt.Println("show_closed: false       # Whether to show closed tasks in the list by default")
 		fmt.Println("due_color_enabled: true  # Whether to color the due date based on how close it is")
 		fmt.Println("tag_sort_order: none     # Sort tags: none, alphabetical, reverse-alphabetical, length, reverse-length")
-		fmt.Println("theme: default           # Built-in or custom theme name")
+		fmt.Println("theme: default           # Built-in or custom theme name (default = classic ANSI scheme)")
 		fmt.Println("ui:")
 		fmt.Println("  mouse: true            # Enable terminal mouse support")
 		fmt.Println("  watch: true            # Auto-refresh the task list when task files change")

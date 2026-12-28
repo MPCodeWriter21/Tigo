@@ -39,6 +39,21 @@ func applyPaletteToView(v *gocui.View) {
 		return
 	}
 	palette := activeTheme.Palette
+	if fg, bg, selFg, selBg, frame, title, ok := palette.ClassicViewColors(); ok {
+		v.FgColor = fg
+		v.BgColor = bg
+		v.SelFgColor = selFg
+		v.SelBgColor = selBg
+		v.FrameColor = frame
+		v.TitleColor = title
+		if v.Name() == "statusBar" {
+			if statusFg, statusBg, ok := palette.ClassicStatusBarColors(); ok {
+				v.FgColor = statusFg
+				v.BgColor = statusBg
+			}
+		}
+		return
+	}
 	v.FgColor = paletteColor(palette.Foreground)
 	v.BgColor = paletteColor(palette.Background)
 	v.SelFgColor = paletteColor(palette.Foreground)
@@ -52,6 +67,25 @@ func applyPaletteToGui(g *gocui.Gui) {
 		return
 	}
 	palette := activeTheme.Palette
+	if fg, bg, selFg, selBg, frame, _, ok := palette.ClassicViewColors(); ok {
+		g.FgColor = fg
+		g.BgColor = bg
+		g.FrameColor = frame
+		g.SelFgColor = selFg
+		g.SelBgColor = selBg
+		if currentFrame, ok := palette.ClassicCurrentFrameColor(); ok {
+			g.SelFrameColor = currentFrame
+		}
+		for _, view := range g.Views() {
+			applyPaletteToView(view)
+		}
+		if current := g.CurrentView(); current != nil {
+			if currentFrame, ok := palette.ClassicCurrentFrameColor(); ok {
+				current.FrameColor = currentFrame
+			}
+		}
+		return
+	}
 	g.FgColor = paletteColor(palette.Foreground)
 	g.BgColor = paletteColor(palette.Background)
 	g.FrameColor = paletteColor(palette.Border)

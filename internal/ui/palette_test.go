@@ -72,7 +72,7 @@ func TestApplyThemeConfigLoadsCustomThemeAndReportsUnknown(t *testing.T) {
 	}
 
 	// The custom theme can override a built-in palette by name.
-	override := strings.Replace(testCustomTheme, `name = "fancy"`, `name = "digo-dark"`, 1)
+	override := strings.Replace(testCustomTheme, `name = "fancy"`, `name = "classic"`, 1)
 	writeTempTheme(t, dir, "override.toml", override)
 	conf.Theme = "default"
 	applyThemeConfig(conf, true)

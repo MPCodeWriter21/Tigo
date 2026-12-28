@@ -6,7 +6,10 @@ readable on dark terminals.
 
 ## Built-in themes
 
-- `default` (alias for `digo-dark`)
+- `classic` (default; `default` is an alias) — original Tigo 1.0/1.1 ANSI
+  terminal color scheme: white text, cyan accents, green titles/links, blue
+  priority/detail links, yellow tags/due dates, red errors, and green active
+  frames.
 - `digo-dark`, `digo-light`
 - `catppuccin-mocha`, `catppuccin-latte`
 - `dracula`

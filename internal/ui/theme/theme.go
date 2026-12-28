@@ -45,12 +45,35 @@ type Palette struct {
 	Error      Color
 	Success    Color
 	Warning    Color
+
+	variant string
 }
 
-// Dark is the default dark palette.
+// Classic reports whether this palette uses the classic ANSI style preset
+// restored from Tigo 1.0/1.1.
+func (p Palette) Classic() bool { return p.variant == "classic" }
+
+// Classic is the original Tigo ANSI terminal color scheme.
+var Classic = Palette{
+	Name:        "classic",
+	Description: "Classic ANSI colors (Tigo 1.0/1.1 default)",
+	Background:  "#000000",
+	Foreground:  "#ffffff",
+	Accent:      "#00ffff",
+	Muted:       "#c0c0c0",
+	Border:      "#ffffff",
+	Selection:   "#00ffff",
+	Selected:    "#00ffff",
+	Error:       "#ff0000",
+	Success:     "#00ff00",
+	Warning:     "#ffff00",
+	variant:     "classic",
+}
+
+// Dark is the digo-dark palette.
 var Dark = Palette{
 	Name:        "digo-dark",
-	Description: "Default dark palette",
+	Description: "Digo dark palette",
 	Background:  "#0b1017",
 	Foreground:  "#d8e2ee",
 	Accent:      "#5cc8ff",
@@ -63,10 +86,10 @@ var Dark = Palette{
 	Warning:     "#f2c14e",
 }
 
-// Light is the default light palette.
+// Light is the digo-light palette.
 var Light = Palette{
 	Name:        "digo-light",
-	Description: "Default light palette",
+	Description: "Digo light palette",
 	Background:  "#f7f9fc",
 	Foreground:  "#1d2836",
 	Accent:      "#0b6bcb",
@@ -256,6 +279,7 @@ var Monokai = Palette{
 }
 
 var registry = []Palette{
+	Classic,
 	Dark,
 	Light,
 	CatppuccinMocha,

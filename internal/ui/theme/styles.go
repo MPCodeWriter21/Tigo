@@ -58,28 +58,35 @@ type Styles struct {
 	Palette Palette
 
 	// Shared style names, useful to keep rendering code on palette tokens.
-	Screen      Style
-	Header      Style
-	HeaderPath  Style
-	TabActive   Style
-	TabIdle     Style
-	Separator   Style
-	Content     Style
-	Footer      Style
-	FooterKey   Style
-	Title       Style
-	Body        Style
-	Muted       Style
-	Accent      Style
-	Bullet      Style
-	Error       Style
-	Success     Style
-	Warning     Style
-	HelpKey     Style
-	HelpDesc    Style
-	RowCursor   Style
-	RowSelected Style
-	Popup       Style
+	Screen           Style
+	Header           Style
+	HeaderPath       Style
+	TabActive        Style
+	TabIdle          Style
+	Separator        Style
+	Content          Style
+	Footer           Style
+	FooterKey        Style
+	Title            Style
+	Body             Style
+	Muted            Style
+	Accent           Style
+	Bullet           Style
+	Error            Style
+	Success          Style
+	Warning          Style
+	Priority         Style
+	StatusOpen       Style
+	StatusOpenBold   Style
+	StatusClosed     Style
+	StatusClosedBold Style
+	StatusCustom     Style
+	StatusCustomBold Style
+	HelpKey          Style
+	HelpDesc         Style
+	RowCursor        Style
+	RowSelected      Style
+	Popup            Style
 
 	// Attribute and semantic variants used by Tigo's views.
 	Strong          Style
@@ -115,6 +122,9 @@ func normalizePalette(palette Palette) Palette {
 	if palette.Name == "" {
 		palette.Name = Default().Name
 	}
+	if palette.variant == "" && palette.Name == Default().Name {
+		palette.variant = Default().variant
+	}
 	palette.Background = fallbackColor(palette.Background, Default().Background)
 	palette.Foreground = fallbackColor(palette.Foreground, Default().Foreground)
 	palette.Accent = fallbackColor(palette.Accent, Default().Accent)
@@ -147,9 +157,98 @@ func makeStyle(fg, bg Color, bold, underline, reverse bool) Style {
 	return Style{prefix: Reset() + sgr, code: sgr}
 }
 
+func makeLegacyStyle(code string) Style {
+	return Style{prefix: Reset() + code, code: code}
+}
+
+// classicStyles reproduces the original Tigo 1.0/1.1 ANSI color palette and
+// semantic color mapping while keeping the palette-derived structure.
+func classicStyles(palette Palette) Styles {
+	screen := makeLegacyStyle("\x1b[39;49m")
+	defaultFg := makeLegacyStyle("\x1b[39m")
+	white := makeLegacyStyle("\x1b[37m")
+	whiteBold := makeLegacyStyle("\x1b[1;37m")
+	cyan := makeLegacyStyle("\x1b[36m")
+	cyanBold := makeLegacyStyle("\x1b[1;36m")
+	green := makeLegacyStyle("\x1b[32m")
+	greenBold := makeLegacyStyle("\x1b[1;32m")
+	yellow := makeLegacyStyle("\x1b[33m")
+	yellowBold := makeLegacyStyle("\x1b[1;33m")
+	blue := makeLegacyStyle("\x1b[34m")
+	blueBold := makeLegacyStyle("\x1b[1;34m")
+	magenta := makeLegacyStyle("\x1b[35m")
+	magentaBold := makeLegacyStyle("\x1b[1;35m")
+	red := makeLegacyStyle("\x1b[31m")
+	redBold := makeLegacyStyle("\x1b[1;31m")
+	selected := makeLegacyStyle("\x1b[30;46m")
+	selectedBold := makeLegacyStyle("\x1b[1;30;46m")
+	selectedError := makeLegacyStyle("\x1b[31;46m")
+	link := makeLegacyStyle("\x1b[34;4m")
+	tagLink := makeLegacyStyle("\x1b[33;4m")
+	fileLink := makeLegacyStyle("\x1b[32;4m")
+	linkHighlight := makeLegacyStyle("\x1b[44;37;4m")
+	tagHighlight := makeLegacyStyle("\x1b[44;33;4m")
+	fileHighlight := makeLegacyStyle("\x1b[44;32;4m")
+	return Styles{
+		Palette:          palette,
+		Screen:           screen,
+		Header:           cyanBold,
+		HeaderPath:       white,
+		TabActive:        selectedBold,
+		TabIdle:          white,
+		Separator:        white,
+		Content:          screen,
+		Footer:           blue,
+		FooterKey:        cyan,
+		Title:            cyanBold,
+		Body:             screen,
+		Muted:            white,
+		Accent:           cyan,
+		Bullet:           cyan,
+		Error:            red,
+		Success:          green,
+		Warning:          yellow,
+		Priority:         blueBold,
+		StatusOpen:       white,
+		StatusOpenBold:   whiteBold,
+		StatusClosed:     green,
+		StatusClosedBold: greenBold,
+		StatusCustom:     magenta,
+		StatusCustomBold: magentaBold,
+		HelpKey:          cyanBold,
+		HelpDesc:         defaultFg,
+		RowCursor:        selected,
+		RowSelected:      selected,
+		Popup:            screen,
+		Strong:           whiteBold,
+		MutedBold:        whiteBold,
+		AccentBold:       cyanBold,
+		ErrorBold:        redBold,
+		SuccessBold:      greenBold,
+		WarningBold:      yellowBold,
+		Border:           white,
+		Selection:        selected,
+		Selected:         selected,
+		SelectedAccent:   selectedBold,
+		SelectedError:    selectedError,
+		SelectedMuted:    selected,
+		Link:             link,
+		TagLink:          tagLink,
+		FileLink:         fileLink,
+		DetailHighlight:  makeLegacyStyle("\x1b[46;30m"),
+		LinkHighlight:    linkHighlight,
+		TagHighlight:     tagHighlight,
+		FileHighlight:    fileHighlight,
+		SearchMatch:      makeLegacyStyle("\x1b[43m"),
+	}
+}
+
 // NewStyles builds every style used by the UI from one palette.
 func NewStyles(palette Palette) Styles {
 	palette = normalizePalette(palette)
+	if palette.Classic() {
+		return classicStyles(palette)
+	}
 	fg := palette.Foreground
 	bg := palette.Background
 	style := func(f, b Color, bold, underline bool) Style {
@@ -157,49 +256,56 @@ func NewStyles(palette Palette) Styles {
 	}
 	body := style(fg, bg, false, false)
 	return Styles{
-		Palette:         palette,
-		Screen:          body,
-		Header:          style(palette.Accent, bg, true, false),
-		HeaderPath:      style(palette.Muted, bg, false, false),
-		TabActive:       style(palette.Background, palette.Accent, true, false),
-		TabIdle:         style(palette.Muted, bg, false, false),
-		Separator:       style(palette.Border, bg, false, false),
-		Content:         body,
-		Footer:          style(palette.Muted, bg, false, false),
-		FooterKey:       style(palette.Accent, bg, false, false),
-		Title:           style(palette.Accent, bg, true, false),
-		Body:            body,
-		Muted:           style(palette.Muted, bg, false, false),
-		Accent:          style(palette.Accent, bg, false, false),
-		Bullet:          style(palette.Accent, bg, false, false),
-		Error:           style(palette.Error, bg, false, false),
-		Success:         style(palette.Success, bg, false, false),
-		Warning:         style(palette.Warning, bg, false, false),
-		HelpKey:         style(palette.Accent, bg, true, false),
-		HelpDesc:        body,
-		RowCursor:       style(fg, palette.Selection, false, false),
-		RowSelected:     style(fg, palette.Selected, false, false),
-		Popup:           style(fg, bg, false, false),
-		Strong:          style(fg, bg, true, false),
-		MutedBold:       style(palette.Muted, bg, true, false),
-		AccentBold:      style(palette.Accent, bg, true, false),
-		ErrorBold:       style(palette.Error, bg, true, false),
-		SuccessBold:     style(palette.Success, bg, true, false),
-		WarningBold:     style(palette.Warning, bg, true, false),
-		Border:          style(palette.Border, bg, false, false),
-		Selection:       style(fg, palette.Selection, false, false),
-		Selected:        style(fg, palette.Selected, false, false),
-		SelectedAccent:  style(palette.Accent, palette.Selected, true, false),
-		SelectedError:   style(palette.Error, palette.Selected, false, false),
-		SelectedMuted:   style(palette.Muted, palette.Selected, false, false),
-		Link:            style(palette.Accent, bg, false, true),
-		TagLink:         style(palette.Warning, bg, false, true),
-		FileLink:        style(palette.Success, bg, false, true),
-		DetailHighlight: style(fg, palette.Selection, true, false),
-		LinkHighlight:   style(palette.Accent, palette.Selection, true, true),
-		TagHighlight:    style(palette.Warning, palette.Selection, false, true),
-		FileHighlight:   style(palette.Success, palette.Selection, false, true),
-		SearchMatch:     style(palette.Background, palette.Warning, true, false),
+		Palette:          palette,
+		Screen:           body,
+		Header:           style(palette.Accent, bg, true, false),
+		HeaderPath:       style(palette.Muted, bg, false, false),
+		TabActive:        style(palette.Background, palette.Accent, true, false),
+		TabIdle:          style(palette.Muted, bg, false, false),
+		Separator:        style(palette.Border, bg, false, false),
+		Content:          body,
+		Footer:           style(palette.Muted, bg, false, false),
+		FooterKey:        style(palette.Accent, bg, false, false),
+		Title:            style(palette.Accent, bg, true, false),
+		Body:             body,
+		Muted:            style(palette.Muted, bg, false, false),
+		Accent:           style(palette.Accent, bg, false, false),
+		Bullet:           style(palette.Accent, bg, false, false),
+		Error:            style(palette.Error, bg, false, false),
+		Success:          style(palette.Success, bg, false, false),
+		Warning:          style(palette.Warning, bg, false, false),
+		Priority:         style(palette.Accent, bg, true, false),
+		StatusOpen:       style(palette.Warning, bg, false, false),
+		StatusOpenBold:   style(palette.Warning, bg, true, false),
+		StatusClosed:     style(palette.Success, bg, false, false),
+		StatusClosedBold: style(palette.Success, bg, true, false),
+		StatusCustom:     style(palette.Accent, bg, false, false),
+		StatusCustomBold: style(palette.Accent, bg, true, false),
+		HelpKey:          style(palette.Accent, bg, true, false),
+		HelpDesc:         body,
+		RowCursor:        style(fg, palette.Selection, false, false),
+		RowSelected:      style(fg, palette.Selected, false, false),
+		Popup:            style(fg, bg, false, false),
+		Strong:           style(fg, bg, true, false),
+		MutedBold:        style(palette.Muted, bg, true, false),
+		AccentBold:       style(palette.Accent, bg, true, false),
+		ErrorBold:        style(palette.Error, bg, true, false),
+		SuccessBold:      style(palette.Success, bg, true, false),
+		WarningBold:      style(palette.Warning, bg, true, false),
+		Border:           style(palette.Border, bg, false, false),
+		Selection:        style(fg, palette.Selection, false, false),
+		Selected:         style(fg, palette.Selected, false, false),
+		SelectedAccent:   style(palette.Accent, palette.Selected, true, false),
+		SelectedError:    style(palette.Error, palette.Selected, false, false),
+		SelectedMuted:    style(palette.Muted, palette.Selected, false, false),
+		Link:             style(palette.Accent, bg, false, true),
+		TagLink:          style(palette.Warning, bg, false, true),
+		FileLink:         style(palette.Success, bg, false, true),
+		DetailHighlight:  style(fg, palette.Selection, true, false),
+		LinkHighlight:    style(palette.Accent, palette.Selection, true, true),
+		TagHighlight:     style(palette.Warning, palette.Selection, false, true),
+		FileHighlight:    style(palette.Success, palette.Selection, false, true),
+		SearchMatch:      style(palette.Background, palette.Warning, true, false),
 	}
 }
 

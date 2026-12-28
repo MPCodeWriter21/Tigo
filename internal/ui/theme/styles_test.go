@@ -68,8 +68,46 @@ func TestNewStylesNormalizesInvalidAndMissingPalette(t *testing.T) {
 	if styles.Palette.Background != Default().Background {
 		t.Fatalf("normalized background = %q, want %q", styles.Palette.Background, Default().Background)
 	}
-	if !strings.Contains(styles.Screen.Code(), "48;2;") || !strings.Contains(styles.Screen.Code(), "38;2;") {
-		t.Fatalf("fallback styles missing colors: %q", styles.Screen.Code())
+	if styles.Screen.Code() != NewStyles(Default()).Screen.Code() {
+		t.Fatalf("fallback styles = %q, want default style %q", styles.Screen.Code(), NewStyles(Default()).Screen.Code())
+	}
+}
+
+func TestClassicDefaultStylesMatchLegacyPalette(t *testing.T) {
+	styles := NewStyles(Default())
+	if !styles.Palette.Classic() {
+		t.Fatal("Default() should build classic styles")
+	}
+	cases := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{"Screen", styles.Screen.Code(), "\x1b[39;49m"},
+		{"Title", styles.SuccessBold.Code(), "\x1b[1;32m"},
+		{"ID", styles.AccentBold.Code(), "\x1b[1;36m"},
+		{"Priority", styles.Priority.Code(), "\x1b[1;34m"},
+		{"Open", styles.StatusOpenBold.Code(), "\x1b[1;37m"},
+		{"Closed", styles.StatusClosedBold.Code(), "\x1b[1;32m"},
+		{"CustomStatus", styles.StatusCustomBold.Code(), "\x1b[1;35m"},
+		{"Link", styles.Link.Code(), "\x1b[34;4m"},
+		{"Tag", styles.TagLink.Code(), "\x1b[33;4m"},
+		{"File", styles.FileLink.Code(), "\x1b[32;4m"},
+		{"Selected", styles.Selected.Code(), "\x1b[30;46m"},
+		{"DetailHighlight", styles.DetailHighlight.Code(), "\x1b[46;30m"},
+		{"LinkHighlight", styles.LinkHighlight.Code(), "\x1b[44;37;4m"},
+		{"SearchMatch", styles.SearchMatch.Code(), "\x1b[43m"},
+	}
+	for _, tc := range cases {
+		if tc.got != tc.want {
+			t.Errorf("%s code = %q, want %q", tc.name, tc.got, tc.want)
+		}
+	}
+	if kind, ok := styles.MarkerKind(styles.Link.code); !ok || kind != MarkerLink {
+		t.Fatalf("classic link marker = %v,%v; want MarkerLink,true", kind, ok)
+	}
+	if kind, ok := styles.MarkerKind(styles.DetailHighlight.code); !ok || kind != MarkerNormal {
+		t.Fatalf("classic detail highlight = %v,%v; want MarkerNormal,true", kind, ok)
 	}
 }
 

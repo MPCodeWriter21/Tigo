@@ -4,6 +4,13 @@ All notable changes to Tigo are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Restored the original Tigo 1.0/1.1 ANSI terminal color scheme as the default
+  `classic` theme; `digo-dark` remains available as a named theme.
+
 ## [1.2.1] - 2026-12-28
 
 ### Fixed

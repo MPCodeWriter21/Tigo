@@ -233,7 +233,7 @@ frame_style: round       # The style of the frames (round, double, single)
 show_closed: false       # Whether to show closed tasks in the list by default
 due_color_enabled: true  # Whether to color the due date based on how close it is
 tag_sort_order: none     # Sort tags: none, alphabetical, reverse-alphabetical, length, reverse-length
-theme: default           # Built-in or custom theme name
+theme: default           # Built-in or custom theme name (default = classic ANSI scheme)
 ui:
   mouse: true            # Enable terminal mouse support
   watch: true            # Auto-refresh the task list when task files change
@@ -257,7 +257,8 @@ built-in palettes, and loaded custom themes. Highlighting an option previews
 the theme live across the UI; `Enter`/click applies it and `Esc` restores the
 previous theme.
 
-Tigo includes named color themes: `digo-dark` (default), `digo-light`,
+Tigo includes named color themes: `classic` (default; original Tigo 1.0/1.1
+ANSI terminal color scheme), `digo-dark`, `digo-light`,
 `catppuccin-mocha`, `catppuccin-latte`, `dracula`, `nord`, `gruvbox-dark`,
 `gruvbox-light`, `solarized-dark`, `solarized-light`, `tokyo-night`,
 `one-dark`, and `monokai`. Set `theme` in `config.yaml` and press `Alt+R` to

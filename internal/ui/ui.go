@@ -157,7 +157,11 @@ func layout(g *gocui.Gui) error {
 		applyPaletteToView(view)
 	}
 	if currentView := g.CurrentView(); currentView != nil {
-		currentView.FrameColor = paletteColor(activeTheme.Palette.Accent)
+		if currentFrame, ok := activeTheme.Palette.ClassicCurrentFrameColor(); ok {
+			currentView.FrameColor = currentFrame
+		} else {
+			currentView.FrameColor = paletteColor(activeTheme.Palette.Accent)
+		}
 	}
 
 	if v, err := g.SetView("tasks", 0, 0, maxX/3-1, maxY-2, 0); err != nil {
@@ -376,15 +380,15 @@ func updateViews(g *gocui.Gui) error {
 	if len(tasks) > 0 {
 		tasksView.Highlight = true
 		for _, t := range tasks {
-			statusStyle := activeTheme.Accent
+			statusStyle := activeTheme.StatusCustom
 			switch t.Status {
 			case "OPEN":
-				statusStyle = activeTheme.Warning
+				statusStyle = activeTheme.StatusOpen
 				if cfg.DueColorEnabled && t.DueDateTime != nil {
 					statusStyle = dueDateStyle(t.DueDateTime)
 				}
 			case "CLOSED":
-				statusStyle = activeTheme.Success
+				statusStyle = activeTheme.StatusClosed
 			}
 			text := " " + activeTheme.Accent.Render("[") + statusStyle.Render(t.Status) +
 				activeTheme.Accent.Render("]") + " " + t.Title
@@ -429,13 +433,13 @@ func updateViews(g *gocui.Gui) error {
 		detailsFprintf(detailsView, cx, cy, showSelection, "Title: %s", activeTheme.SuccessBold.Render(t.Title))
 		switch t.Status {
 		case "OPEN":
-			detailsFprintf(detailsView, cx, cy, showSelection, "Status: %s", activeTheme.WarningBold.Render("OPEN"))
+			detailsFprintf(detailsView, cx, cy, showSelection, "Status: %s", activeTheme.StatusOpenBold.Render("OPEN"))
 		case "CLOSED":
-			detailsFprintf(detailsView, cx, cy, showSelection, "Status: %s", activeTheme.SuccessBold.Render("CLOSED"))
+			detailsFprintf(detailsView, cx, cy, showSelection, "Status: %s", activeTheme.StatusClosedBold.Render("CLOSED"))
 		default:
-			detailsFprintf(detailsView, cx, cy, showSelection, "Status: %s", activeTheme.AccentBold.Render(t.Status))
+			detailsFprintf(detailsView, cx, cy, showSelection, "Status: %s", activeTheme.StatusCustomBold.Render(t.Status))
 		}
-		detailsFprintf(detailsView, cx, cy, showSelection, "Priority: %s", activeTheme.AccentBold.Render(fmt.Sprint(t.Priority)))
+		detailsFprintf(detailsView, cx, cy, showSelection, "Priority: %s", activeTheme.Priority.Render(fmt.Sprint(t.Priority)))
 		if t.DueDate != "" {
 			dueStyle := activeTheme.WarningBold
 			if cfg.DueColorEnabled {
