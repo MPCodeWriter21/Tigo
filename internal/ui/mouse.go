@@ -938,6 +938,8 @@ func handleMouseWheel(g *gocui.Gui, v *gocui.View, delta int) error {
 			return settingsMove(g, -1)
 		}
 		return settingsMove(g, 1)
+	case "settingsTheme":
+		return settingsThemeMove(g, delta)
 	case "branches":
 		return wheelBranches(v, delta)
 	case "commitFiles":
@@ -1005,6 +1007,8 @@ func activeModal(g *gocui.Gui) (modalGroup, bool) {
 		return modalGroup{name: "messageBox", allowed: allowSet("messageBox")}, true
 	case "deleteDialog":
 		return modalGroup{name: "deleteDialog", allowed: allowSet("deleteDialog")}, true
+	case "settingsTheme":
+		return modalGroup{name: "settingsTheme", allowed: allowSet("settingsTheme")}, true
 	case "settingsInput":
 		return modalGroup{name: "settingsInput", allowed: allowSet("settingsInput")}, true
 	case "settings":
@@ -1122,6 +1126,12 @@ func initMouseBindings(g *gocui.Gui) error {
 		return err
 	}
 	if err := bind("settings", gocui.MouseLeft, mouseSettingsLeft); err != nil {
+		return err
+	}
+	if err := bind("settingsTheme", gocui.MouseLeft, mouseSettingsThemeLeft); err != nil {
+		return err
+	}
+	if err := bind("settingsTheme", gocui.MouseMotion, mouseSettingsThemeMotion); err != nil {
 		return err
 	}
 	for _, name := range []string{

@@ -19,6 +19,7 @@ const (
 	SettingInt
 	SettingBool
 	SettingEnum
+	SettingTheme
 )
 
 // SettingSpec describes one editable configuration option.
@@ -38,7 +39,7 @@ var settingSpecs = []SettingSpec{
 	{Key: "tag_sort_order", Label: "Tag Sort Order", Group: "General", Kind: SettingEnum, Options: []string{"none", "alphabetical", "reverse-alphabetical", "length", "reverse-length"}},
 	{Key: "frame_style", Label: "Frame Style", Group: "Appearance", Kind: SettingEnum, Options: []string{"round", "double", "single"}},
 	{Key: "due_color_enabled", Label: "Due Colors", Group: "Appearance", Kind: SettingBool},
-	{Key: "theme", Label: "Theme", Group: "Appearance", Kind: SettingString, Help: "Built-in or custom theme name"},
+	{Key: "theme", Label: "Theme", Group: "Appearance", Kind: SettingTheme, Help: "Built-in or custom theme selected from the available themes"},
 	{Key: "ui.theme_dir", Label: "Theme Directory", Group: "Appearance", Kind: SettingString, Help: "Directory of custom palette TOML files (empty uses the user themes directory)"},
 	{Key: "ui.mouse", Label: "Mouse Support", Group: "Input", Kind: SettingBool},
 	{Key: "ui.watch", Label: "Watch Task Files", Group: "Input", Kind: SettingBool, Help: "Automatically refresh the task list when task files change"},
@@ -158,7 +159,7 @@ func SetSetting(cfg *TigoConfig, key, value string) error {
 		case "frame_style":
 			next.FrameStyle = val
 		}
-	case SettingString:
+	case SettingString, SettingTheme:
 		if val == "" && spec.Key != "ui.theme_dir" {
 			return fmt.Errorf("%s must not be empty", spec.Key)
 		}

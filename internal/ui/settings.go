@@ -8,6 +8,7 @@ import (
 	"github.com/awesome-gocui/gocui"
 
 	"github.com/MPCodeWriter21/Tigo/internal/config"
+	"github.com/MPCodeWriter21/Tigo/internal/ui/theme"
 	"github.com/MPCodeWriter21/Tigo/pkg/logs"
 	"github.com/MPCodeWriter21/Tigo/pkg/utils"
 )
@@ -36,6 +37,11 @@ type settingsRow struct {
 var settingsState = settingsStateType{Collapsed: map[string]bool{}}
 
 var settingsGroupOrder = []string{"General", "Appearance", "Input", "Keys"}
+
+var (
+	settingsThemeChoices  []string
+	settingsThemeSelected int
+)
 
 type settingsFooterItem struct {
 	Action string
@@ -181,6 +187,8 @@ func promptSettings(g *gocui.Gui, _ *gocui.View) error {
 	}
 	settingsFooterChips = nil
 	settingsFooterLine = -1
+	settingsThemeChoices = nil
+	settingsThemeSelected = 0
 	rows := settingsVisibleRows()
 	settingsState.Selected = firstEditableRow(rows)
 	return renderSettings(g)
@@ -360,6 +368,9 @@ func settingsActivate(g *gocui.Gui, _ *gocui.View) error {
 		return nil
 	}
 	spec := row.Spec
+	if spec.Kind == config.SettingTheme {
+		return openSettingsThemeSelect(g)
+	}
 	if spec.Kind == config.SettingBool || spec.Kind == config.SettingEnum {
 		next, err := config.NextSettingValue(settingsState.Working, spec.Key)
 		if err != nil {
@@ -378,6 +389,163 @@ func settingsActivate(g *gocui.Gui, _ *gocui.View) error {
 		return renderSettings(g)
 	}
 	return openSettingsInput(g, "edit", spec.Key, row.Value)
+}
+
+func settingsThemeOptionList(current string) []string {
+	options := []string{"default"}
+	seen := map[string]bool{"default": true}
+	for _, name := range theme.Names() {
+		key := strings.ToLower(name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		options = append(options, name)
+	}
+	if current != "" && !seen[strings.ToLower(current)] {
+		options = append(options, current)
+	}
+	return options
+}
+
+func openSettingsThemeSelect(g *gocui.Gui) error {
+	if !settingsState.Active {
+		return nil
+	}
+	current := settingsState.Working.Theme
+	settingsThemeChoices = settingsThemeOptionList(current)
+	settingsThemeSelected = 0
+	for i, option := range settingsThemeChoices {
+		if strings.EqualFold(option, current) {
+			settingsThemeSelected = i
+			break
+		}
+	}
+	maxX, maxY := g.Size()
+	maxWidth := 20
+	for _, option := range settingsThemeChoices {
+		maxWidth = max(maxWidth, displayWidth(option)+8)
+	}
+	width := maxWidth
+	if width > maxX-2 {
+		width = max(20, maxX-2)
+	}
+	maxRows := max(3, maxY-4)
+	rows := min(len(settingsThemeChoices), maxRows)
+	if rows < 1 {
+		rows = 1
+	}
+	heightParam := rows + 1
+	x0 := maxX/2 - width/2
+	if x0 < 0 {
+		x0 = 0
+	}
+	y0 := maxY/2 - heightParam/2
+	if y0 < 0 {
+		y0 = 0
+	}
+	if y0+heightParam >= maxY {
+		y0 = max(0, maxY-heightParam-1)
+	}
+	v, err := g.SetView("settingsTheme", x0, y0, x0+width, y0+heightParam, 0)
+	if err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	applyPaletteToView(v)
+	v.Title = " Select Theme "
+	v.Wrap = false
+	v.Highlight = false
+	v.Frame = true
+	if err := renderSettingsThemeSelect(g); err != nil {
+		return err
+	}
+	g.Cursor = false
+	if _, err := g.SetCurrentView("settingsTheme"); err != nil {
+		return err
+	}
+	return nil
+}
+
+func renderSettingsThemeSelect(g *gocui.Gui) error {
+	v, err := g.View("settingsTheme")
+	if err != nil {
+		return err
+	}
+	_, oldOY := v.Origin()
+	v.Clear()
+	for i, option := range settingsThemeChoices {
+		if i == settingsThemeSelected {
+			writelnThemed(v, activeTheme.Selected.Render("> "+option))
+			continue
+		}
+		writelnThemed(v, activeTheme.Body.Render("  "+option))
+	}
+	_, height := v.Size()
+	if height < 1 {
+		height = 1
+	}
+	oy := oldOY
+	if settingsThemeSelected < oy {
+		oy = settingsThemeSelected
+	}
+	if settingsThemeSelected-oy >= height {
+		oy = settingsThemeSelected - height + 1
+	}
+	maxOY := max(0, len(settingsThemeChoices)-height)
+	oy = clampInt(oy, 0, maxOY)
+	_ = v.SetOrigin(0, oy)
+	_ = v.SetCursor(0, settingsThemeSelected-oy)
+	return nil
+}
+
+func settingsThemeMove(g *gocui.Gui, delta int) error {
+	if len(settingsThemeChoices) == 0 {
+		return nil
+	}
+	settingsThemeSelected += delta
+	if settingsThemeSelected < 0 {
+		settingsThemeSelected = 0
+	}
+	if settingsThemeSelected >= len(settingsThemeChoices) {
+		settingsThemeSelected = len(settingsThemeChoices) - 1
+	}
+	return renderSettingsThemeSelect(g)
+}
+
+func settingsThemeDown(g *gocui.Gui, _ *gocui.View) error { return settingsThemeMove(g, 1) }
+func settingsThemeUp(g *gocui.Gui, _ *gocui.View) error   { return settingsThemeMove(g, -1) }
+
+func closeSettingsThemeSelect(g *gocui.Gui) error {
+	settingsThemeChoices = nil
+	settingsThemeSelected = 0
+	if err := g.DeleteView("settingsTheme"); err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	return nil
+}
+
+func settingsThemeChoose(g *gocui.Gui, _ *gocui.View) error {
+	if settingsThemeSelected < 0 || settingsThemeSelected >= len(settingsThemeChoices) {
+		return nil
+	}
+	choice := settingsThemeChoices[settingsThemeSelected]
+	if err := closeSettingsThemeSelect(g); err != nil {
+		return err
+	}
+	settingsState.Working.Theme = choice
+	if err := applySettingsConfig(g, settingsState.Working); err != nil {
+		settingsSetMessage(err.Error(), true)
+		return renderSettings(g)
+	}
+	settingsSetMessage(fmt.Sprintf("theme = %s", choice), false)
+	return renderSettings(g)
+}
+
+func settingsThemeCancel(g *gocui.Gui, _ *gocui.View) error {
+	if err := closeSettingsThemeSelect(g); err != nil {
+		return err
+	}
+	return renderSettings(g)
 }
 
 func openSettingsInput(g *gocui.Gui, mode, key, current string) error {
@@ -538,7 +706,12 @@ func settingsClose(g *gocui.Gui, _ *gocui.View) error {
 	settingsState.EditingKey = ""
 	settingsFooterChips = nil
 	settingsFooterLine = -1
+	settingsThemeChoices = nil
+	settingsThemeSelected = 0
 	g.Cursor = false
+	if err := g.DeleteView("settingsTheme"); err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
 	if err := g.DeleteView("settingsInput"); err != nil && err != gocui.ErrUnknownView {
 		return err
 	}
@@ -592,6 +765,37 @@ func mouseSettingsLeft(g *gocui.Gui, v *gocui.View) error {
 	return settingsActivate(g, v)
 }
 
+func mouseSettingsThemeLeft(g *gocui.Gui, v *gocui.View) error {
+	if !mouseEnabled() || v == nil || !settingsState.Active || len(settingsThemeChoices) == 0 {
+		return nil
+	}
+	_, cellY := clickCell(g, v)
+	_, oy := v.Origin()
+	row := cellY + oy
+	if row < 0 || row >= len(settingsThemeChoices) {
+		return nil
+	}
+	settingsThemeSelected = row
+	return settingsThemeChoose(g, v)
+}
+
+func mouseSettingsThemeMotion(g *gocui.Gui, v *gocui.View) error {
+	if !mouseEnabled() || v == nil || !settingsState.Active || len(settingsThemeChoices) == 0 {
+		return nil
+	}
+	_, cellY, ok := mouseViewCell(g, v)
+	if !ok {
+		return nil
+	}
+	_, oy := v.Origin()
+	row := cellY + oy
+	if row < 0 || row >= len(settingsThemeChoices) || row == settingsThemeSelected {
+		return nil
+	}
+	settingsThemeSelected = row
+	return renderSettingsThemeSelect(g)
+}
+
 func initSettingsBindings(g *gocui.Gui) error {
 	bind := func(view string, key any, handler func(*gocui.Gui, *gocui.View) error) error {
 		if err := g.SetKeybinding(view, key, gocui.ModNone, handler); err != nil {
@@ -636,6 +840,24 @@ func initSettingsBindings(g *gocui.Gui) error {
 		return err
 	}
 	if err := bind("settingsInput", gocui.KeyEsc, cancelSettingsInput); err != nil {
+		return err
+	}
+	if err := bind("settingsTheme", gocui.KeyArrowDown, settingsThemeDown); err != nil {
+		return err
+	}
+	if err := bind("settingsTheme", 'j', settingsThemeDown); err != nil {
+		return err
+	}
+	if err := bind("settingsTheme", gocui.KeyArrowUp, settingsThemeUp); err != nil {
+		return err
+	}
+	if err := bind("settingsTheme", 'k', settingsThemeUp); err != nil {
+		return err
+	}
+	if err := bind("settingsTheme", gocui.KeyEnter, settingsThemeChoose); err != nil {
+		return err
+	}
+	if err := bind("settingsTheme", gocui.KeyEsc, settingsThemeCancel); err != nil {
 		return err
 	}
 	return nil

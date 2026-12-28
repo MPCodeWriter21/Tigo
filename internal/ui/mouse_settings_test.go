@@ -16,12 +16,14 @@ func setupSettingsMouseFixture(t *testing.T) (*gocui.Gui, *gocui.View) {
 	oldCfg, oldRoot := cfg, tigoRoot
 	oldState := settingsState
 	oldFooter, oldLine := settingsFooterChips, settingsFooterLine
+	oldThemeChoices, oldThemeSelected := settingsThemeChoices, settingsThemeSelected
 	oldSuspend, oldResume, oldOpen := settingsSuspend, settingsResume, settingsOpenInEditor
 	oldAll := allTasks
 	t.Cleanup(func() {
 		cfg, tigoRoot = oldCfg, oldRoot
 		settingsState = oldState
 		settingsFooterChips, settingsFooterLine = oldFooter, oldLine
+		settingsThemeChoices, settingsThemeSelected = oldThemeChoices, oldThemeSelected
 		settingsSuspend, settingsResume, settingsOpenInEditor = oldSuspend, oldResume, oldOpen
 		allTasks = oldAll
 	})
@@ -164,12 +166,12 @@ func TestSettingsMouseRowsAndActivation(t *testing.T) {
 
 	t.Run("editable opens input", func(t *testing.T) {
 		g, _ := setupSettingsMouseFixture(t)
-		idx, _ := settingsRowByKey(t, "theme")
+		idx, _ := settingsRowByKey(t, "default_priority")
 		clickSettingsCell(t, g, 2, idx)
 		if settingsState.Selected != idx {
 			t.Fatalf("selected after editable click = %d, want %d", settingsState.Selected, idx)
 		}
-		if settingsState.InputMode != "edit" || settingsState.EditingKey != "theme" {
+		if settingsState.InputMode != "edit" || settingsState.EditingKey != "default_priority" {
 			t.Fatalf("input state mode=%q key=%q", settingsState.InputMode, settingsState.EditingKey)
 		}
 		if cur := g.CurrentView(); cur == nil || cur.Name() != "settingsInput" {
@@ -179,11 +181,11 @@ func TestSettingsMouseRowsAndActivation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := iv.Buffer(); got != settingsState.Working.Theme {
-			t.Fatalf("settingsInput buffer = %q, want %q", got, settingsState.Working.Theme)
+		if got, want := iv.Buffer(), "50"; got != want {
+			t.Fatalf("settingsInput buffer = %q, want %q", got, want)
 		}
-		if cx, _ := iv.Cursor(); cx != len([]rune(settingsState.Working.Theme)) {
-			t.Fatalf("settingsInput cursor = %d, want end", cx)
+		if cx, _ := iv.Cursor(); cx != 2 {
+			t.Fatalf("settingsInput cursor = %d, want 2", cx)
 		}
 	})
 
@@ -209,14 +211,14 @@ func TestSettingsMouseRowsAndActivation(t *testing.T) {
 	t.Run("scroll origin and search filtering", func(t *testing.T) {
 		g, _ := setupSettingsMouseFixture(t)
 		v, _ := g.View("settings")
-		idx, row := settingsRowByKey(t, "theme")
+		idx, row := settingsRowByKey(t, "ui.theme_dir")
 		if err := v.SetOrigin(0, 4); err != nil {
 			t.Fatal(err)
 		}
 		// Verify handler honors origin; clicking cellY = idx-origin selects idx.
 		cellY := idx - 4
 		if cellY < 0 {
-			t.Fatalf("theme line %d not below origin 4", idx)
+			t.Fatalf("theme dir line %d not below origin 4", idx)
 		}
 		if err := v.SetCursor(2, cellY); err != nil {
 			t.Fatal(err)
@@ -225,9 +227,9 @@ func TestSettingsMouseRowsAndActivation(t *testing.T) {
 			t.Fatal(err)
 		}
 		if row.Spec.Kind != config.SettingString {
-			t.Fatalf("theme kind = %v", row.Spec.Kind)
+			t.Fatalf("theme_dir kind = %v", row.Spec.Kind)
 		}
-		if settingsState.Selected != idx || settingsState.EditingKey != "theme" {
+		if settingsState.Selected != idx || settingsState.EditingKey != "ui.theme_dir" {
 			t.Fatalf("scrolled click selected=%d key=%q", settingsState.Selected, settingsState.EditingKey)
 		}
 
@@ -238,20 +240,20 @@ func TestSettingsMouseRowsAndActivation(t *testing.T) {
 			t.Fatal(err)
 		}
 		filtered := settingsVisibleRows()
-		themeLine := -1
+		themeDirLine := -1
 		for i, r := range filtered {
-			if r.Spec.Key == "theme" {
-				themeLine = i
+			if r.Spec.Key == "ui.theme_dir" {
+				themeDirLine = i
 			}
 			if r.Spec.Key == "sort_by" {
 				t.Fatal("filtered rows include sort_by")
 			}
 		}
-		if themeLine < 0 {
-			t.Fatal("filtered rows missing theme")
+		if themeDirLine < 0 {
+			t.Fatal("filtered rows missing ui.theme_dir")
 		}
-		clickSettingsCell(t, g2, 2, themeLine)
-		if settingsState.Selected != themeLine || settingsState.EditingKey != "theme" {
+		clickSettingsCell(t, g2, 2, themeDirLine)
+		if settingsState.Selected != themeDirLine || settingsState.EditingKey != "ui.theme_dir" {
 			t.Fatalf("filtered click selected=%d key=%q", settingsState.Selected, settingsState.EditingKey)
 		}
 	})
