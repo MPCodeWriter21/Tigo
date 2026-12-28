@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/awesome-gocui/gocui"
+	"github.com/MPCodeWriter21/Tigo/internal/gocui"
 
 	"github.com/MPCodeWriter21/Tigo/internal/config"
 	"github.com/MPCodeWriter21/Tigo/internal/ui/theme"

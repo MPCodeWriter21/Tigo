@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/awesome-gocui/gocui"
+	"github.com/MPCodeWriter21/Tigo/internal/gocui"
 
 	"github.com/MPCodeWriter21/Tigo/pkg/db"
 	"github.com/MPCodeWriter21/Tigo/pkg/logs"

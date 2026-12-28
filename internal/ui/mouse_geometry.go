@@ -3,7 +3,7 @@ package ui
 import (
 	"strings"
 
-	"github.com/awesome-gocui/gocui"
+	"github.com/MPCodeWriter21/Tigo/internal/gocui"
 	"github.com/mattn/go-runewidth"
 
 	"github.com/MPCodeWriter21/Tigo/pkg/utils"

@@ -10,7 +10,7 @@ Features
 
 - **Store Tasks Locally**: Keeps tasks as `TASK.md` files within structured
   directories (`YYYYMMDD-HHmmss`). Portable, grep-able, and git-friendly.
-- **TUI interface**: Uses `awesome-gocui/gocui` for a responsive and intuitive
+- **TUI interface**: Uses a vendored `internal/gocui` fork of `awesome-gocui/gocui` for a responsive and intuitive
   three-panel layout (tasks list, details, logs).
 - **Git Integration**: Tracks session changes and provides a commit dialog with
   auto-filled messages.
@@ -309,7 +309,7 @@ find Tigo useful, consider starring the repo on [GitHub](https://github.com/MPCo
 
 Release history lives in [CHANGELOG.md](CHANGELOG.md). Run `go test ./...` and
 `go build ./...` before opening a pull request; Tigo uses the vendored
-`third_party/gocui` fork via a `go.mod` replacement.
+`internal/gocui` fork directly inside the module.
 
 Inspired by
 -----------

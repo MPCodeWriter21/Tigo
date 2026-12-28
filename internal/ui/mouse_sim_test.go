@@ -4,7 +4,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/awesome-gocui/gocui"
+	"github.com/MPCodeWriter21/Tigo/internal/gocui"
 	"github.com/gdamore/tcell/v2"
 
 	"github.com/MPCodeWriter21/Tigo/internal/config"

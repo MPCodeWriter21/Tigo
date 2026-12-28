@@ -4,7 +4,6 @@ go 1.26.0
 
 require (
 	github.com/atotto/clipboard v0.1.4
-	github.com/awesome-gocui/gocui v1.1.0
 	github.com/gdamore/tcell/v2 v2.4.0
 	github.com/mattn/go-runewidth v0.0.10
 	github.com/pelletier/go-toml/v2 v2.4.3
@@ -19,5 +18,3 @@ require (
 	golang.org/x/term v0.0.0-20201210144234-2321bbc49cbf // indirect
 	golang.org/x/text v0.3.3 // indirect
 )
-
-replace github.com/awesome-gocui/gocui => ./third_party/gocui

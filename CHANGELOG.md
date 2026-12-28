@@ -4,6 +4,15 @@ All notable changes to Tigo are documented in this file. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and releases use
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.1] - 2026-12-28
+
+### Fixed
+
+- Removed the local `replace` directive for the gocui fork by vendoring the fork
+  as `internal/gocui`. This restores `go install
+  github.com/MPCodeWriter21/Tigo/cmd/tigo@v1.2.1` and normal Go module
+  consumption.
+
 ## [1.2.0] - 2026-12-28
 
 ### Added

@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/awesome-gocui/gocui"
+	"github.com/MPCodeWriter21/Tigo/internal/gocui"
 
 	"github.com/MPCodeWriter21/Tigo/pkg/git"
 	"github.com/MPCodeWriter21/Tigo/pkg/logs"
