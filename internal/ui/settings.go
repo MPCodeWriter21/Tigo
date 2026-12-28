@@ -37,6 +37,70 @@ var settingsState = settingsStateType{Collapsed: map[string]bool{}}
 
 var settingsGroupOrder = []string{"General", "Appearance", "Input", "Keys"}
 
+type settingsFooterItem struct {
+	Action string
+	Label  string
+}
+
+var settingsFooterItems = []settingsFooterItem{
+	{"save", "Save"},
+	{"revert", "Revert"},
+	{"defaults", "Defaults"},
+	{"editor", "Open Editor"},
+	{"close", "Close"},
+}
+
+var (
+	settingsFooterChips []actionChip
+	settingsFooterLine  = -1
+)
+
+var (
+	settingsSuspend      = gocui.Suspend
+	settingsResume       = gocui.Resume
+	settingsOpenInEditor = utils.OpenInEditor
+)
+
+func buildSettingsFooterText(mouse bool) (string, []actionChip) {
+	if !mouse {
+		return "Ctrl+S save | Ctrl+R revert | Ctrl+D defaults | Ctrl+E editor | Esc close", nil
+	}
+	var b strings.Builder
+	chips := make([]actionChip, 0, len(settingsFooterItems))
+	for i, item := range settingsFooterItems {
+		if i > 0 {
+			b.WriteString(" ")
+		}
+		start := displayWidth(b.String())
+		b.WriteString("[" + item.Label + "]")
+		end := displayWidth(b.String()) - 1
+		chips = append(chips, actionChip{Key: item.Action, Label: item.Label, Start: start, End: end})
+	}
+	return b.String(), chips
+}
+
+func clipActionChips(chips []actionChip, width int) []actionChip {
+	if len(chips) == 0 {
+		return nil
+	}
+	if width <= 0 {
+		return append([]actionChip(nil), chips...)
+	}
+	out := make([]actionChip, 0, len(chips))
+	for _, chip := range chips {
+		if chip.Start >= width {
+			continue
+		}
+		if chip.End >= width {
+			chip.End = width - 1
+		}
+		if chip.Start <= chip.End {
+			out = append(out, chip)
+		}
+	}
+	return out
+}
+
 func keymapSummary() string {
 	return keymapSummaryText
 }
@@ -115,6 +179,8 @@ func promptSettings(g *gocui.Gui, _ *gocui.View) error {
 		Collapsed: map[string]bool{},
 		Message:   "Enter edits/toggles; groups collapse with Enter; / filters.",
 	}
+	settingsFooterChips = nil
+	settingsFooterLine = -1
 	rows := settingsVisibleRows()
 	settingsState.Selected = firstEditableRow(rows)
 	return renderSettings(g)
@@ -190,6 +256,7 @@ func renderSettings(g *gocui.Gui) error {
 		lineIndex++
 	}
 	writelnThemed(v, "")
+	lineIndex++
 	if settingsState.Message != "" {
 		if settingsState.IsError {
 			writelnThemed(v, activeTheme.Error.Render(settingsState.Message))
@@ -198,7 +265,11 @@ func renderSettings(g *gocui.Gui) error {
 		}
 		lineIndex++
 	}
-	writeThemed(v, activeTheme.Muted.Render("Ctrl+S save | Ctrl+R revert | Ctrl+D defaults | Ctrl+E editor | Esc close"))
+	footerText, footerChips := buildSettingsFooterText(cfg.UI.Mouse)
+	settingsFooterLine = lineIndex
+	innerWidth, _ := v.Size()
+	settingsFooterChips = clipActionChips(footerChips, innerWidth)
+	writeThemed(v, activeTheme.Muted.Render(footerText))
 
 	// Keep the selected row visible.
 	innerHeight := max(height-1, 1)
@@ -433,10 +504,10 @@ func settingsDefaults(g *gocui.Gui, _ *gocui.View) error {
 }
 
 func settingsOpenEditor(g *gocui.Gui, _ *gocui.View) error {
-	gocui.Suspend()
+	settingsSuspend()
 	configFilePath := filepath.Join(tigoRoot, "config.yaml")
-	err := utils.OpenInEditor(configFilePath, tigoRoot)
-	gocui.Resume()
+	err := settingsOpenInEditor(configFilePath, tigoRoot)
+	_ = settingsResume()
 	if err != nil {
 		settingsSetMessage("Editor failed: "+err.Error(), true)
 		return renderSettings(g)
@@ -464,6 +535,8 @@ func settingsClose(g *gocui.Gui, _ *gocui.View) error {
 	settingsState.Active = false
 	settingsState.InputMode = ""
 	settingsState.EditingKey = ""
+	settingsFooterChips = nil
+	settingsFooterLine = -1
 	g.Cursor = false
 	if err := g.DeleteView("settingsInput"); err != nil && err != gocui.ErrUnknownView {
 		return err
@@ -478,6 +551,44 @@ func settingsClose(g *gocui.Gui, _ *gocui.View) error {
 		return err
 	}
 	return updateViews(g)
+}
+
+func mouseSettingsLeft(g *gocui.Gui, v *gocui.View) error {
+	if !mouseEnabled() || v == nil || !settingsState.Active || settingsState.InputMode != "" {
+		return nil
+	}
+	cellX, cellY := clickCell(g, v)
+	ox, oy := v.Origin()
+	col := cellX + ox
+	line := cellY + oy
+	if line == settingsFooterLine {
+		chip, ok := hitActionChip(settingsFooterChips, col)
+		if !ok {
+			return nil
+		}
+		switch chip.Key {
+		case "save":
+			return settingsSave(g, v)
+		case "revert":
+			return settingsRevert(g, v)
+		case "defaults":
+			return settingsDefaults(g, v)
+		case "editor":
+			return settingsOpenEditor(g, v)
+		case "close":
+			return settingsClose(g, v)
+		}
+		return nil
+	}
+	rows := settingsVisibleRows()
+	if line < 0 || line >= len(rows) {
+		return nil
+	}
+	if rows[line].ReadOnly {
+		return nil
+	}
+	settingsState.Selected = line
+	return settingsActivate(g, v)
 }
 
 func initSettingsBindings(g *gocui.Gui) error {

@@ -861,6 +861,9 @@ func initMouseBindings(g *gocui.Gui) error {
 	if err := bind("deleteDialog", gocui.MouseLeft, deleteDialogMouseLeft); err != nil {
 		return err
 	}
+	if err := bind("settings", gocui.MouseLeft, mouseSettingsLeft); err != nil {
+		return err
+	}
 	for _, name := range []string{
 		"taskDialogTitle", "taskDialogDescription", "taskDialogPriority", "taskDialogDueDate", "taskDialogTags",
 		"search", "settingsInput", "commitSubject", "commitBody",

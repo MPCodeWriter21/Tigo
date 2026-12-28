@@ -1,6 +1,6 @@
 # Add mouse support to the Settings screen
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 55
 - TAGS: ui, mouse, settings
 
