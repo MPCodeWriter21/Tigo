@@ -1,6 +1,6 @@
 # Add field-aware right-click context menu to details view
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 75
 - TAGS: ui, mouse, ux
 

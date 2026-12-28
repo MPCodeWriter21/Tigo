@@ -123,11 +123,13 @@ func taskContextMenuItems() []contextMenuItem {
 type contextMenuState struct {
 	Active           bool
 	Kind             string
+	Title            string
 	OriginView       string
 	AnchorX, AnchorY int
 	Items            []contextMenuItem
 	Selected         int
 	TaskID           string
+	Target           detailsTarget
 	ViewX, ViewY     int
 	ViewX1, ViewY1   int
 }
@@ -214,6 +216,7 @@ func openTaskContextMenu(g *gocui.Gui, x, y int) error {
 	taskMenu = contextMenuState{
 		Active:     true,
 		Kind:       "task",
+		Title:      "Task",
 		OriginView: "tasks",
 		AnchorX:    x,
 		AnchorY:    y,
@@ -241,7 +244,11 @@ func renderContextMenu(g *gocui.Gui) error {
 	if err != nil && err != gocui.ErrUnknownView {
 		return err
 	}
-	v.Title = "Task"
+	title := taskMenu.Title
+	if title == "" {
+		title = "Task"
+	}
+	v.Title = title
 	v.Wrap = false
 	v.Highlight = false
 	v.Clear()
@@ -345,6 +352,9 @@ func copyTaskTarget(g *gocui.Gui, t *task.Task) error {
 func executeContextMenuAction(g *gocui.Gui, state contextMenuState, item contextMenuItem) error {
 	if item.Disabled {
 		return nil
+	}
+	if item.ActionID == "detail-copy" || item.ActionID == "detail-edit" {
+		return executeDetailsContextMenuAction(g, state, item)
 	}
 	if item.ActionID == "undo" {
 		tasksView, err := g.View("tasks")
@@ -584,6 +594,20 @@ func mouseGlobalRight(g *gocui.Gui, v *gocui.View) error {
 	if v.Name() == "contextMenu" {
 		return nil
 	}
+	cellX, cellY := clickCell(g, v)
+	if v.Name() == "details" {
+		target, ok := resolveDetailsTargetAtPointerAt(g, v, cellX, cellY)
+		if taskMenu.Active {
+			if err := closeContextMenu(g); err != nil {
+				return err
+			}
+		}
+		if !ok {
+			return nil
+		}
+		mx, my := g.MousePosition()
+		return openDetailsContextMenu(g, mx, my, target)
+	}
 	if v.Name() != "tasks" {
 		if taskMenu.Active {
 			return closeContextMenu(g)
@@ -592,9 +616,8 @@ func mouseGlobalRight(g *gocui.Gui, v *gocui.View) error {
 	}
 	// Capture the clicked row before closing any open menu: closeContextMenu
 	// refreshes tasks and resets its cursor to the old selection.
-	_, cy := v.Cursor()
 	_, oy := v.Origin()
-	row := oy + cy
+	row := oy + cellY
 	if taskMenu.Active {
 		if err := closeContextMenu(g); err != nil {
 			return err
@@ -710,6 +733,9 @@ func mouseEventFilter(g *gocui.Gui, ev *gocui.MouseEvent) {
 	if !mouseEnabled() {
 		ev.Handled = true
 		return
+	}
+	if ev.Key == gocui.MouseRight {
+		ev.SkipCursor = true
 	}
 	if modal, ok := activeModal(g); ok {
 		if ev.View == nil {

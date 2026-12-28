@@ -48,15 +48,26 @@ func promptCreateTask(g *gocui.Gui, v *gocui.View) error {
 
 			return nil
 		},
-		"", cfg.DefaultPriority, []string{}, "", "")
+		"", cfg.DefaultPriority, []string{}, "", "", nil)
 }
 
 func promptEditTask(g *gocui.Gui, v *gocui.View) error {
 	if len(tasks) == 0 || selectedTask >= len(tasks) || selectedTask < 0 {
 		return nil
 	}
-	t := tasks[selectedTask]
+	return promptEditTaskRecord(g, tasks[selectedTask], nil)
+}
 
+type taskEditorFocus struct {
+	view string
+	line int
+	col  int
+}
+
+func promptEditTaskRecord(g *gocui.Gui, t *task.Task, focus *taskEditorFocus) error {
+	if t == nil {
+		return nil
+	}
 	return _promptTask(g,
 		func(title string, priority int, tags []string, dueDate string, description string) error {
 			if title == "" {
@@ -79,7 +90,7 @@ func promptEditTask(g *gocui.Gui, v *gocui.View) error {
 
 			return nil
 		},
-		t.Title, t.Priority, t.Tags, t.DueDate, t.Description)
+		t.Title, t.Priority, t.Tags, t.DueDate, t.Description, focus)
 }
 
 // An extension of simpleEditor with auto-completion support for the description view in the task dialog
@@ -276,7 +287,7 @@ func _taskPriorityEditor(v *gocui.View, key gocui.Key, ch rune, mod gocui.Modifi
 func _promptTask(
 	g *gocui.Gui,
 	successCallback func(title string, priority int, tags []string, dueDate string, description string) error,
-	title string, priority int, tags []string, dueDate string, description string) error {
+	title string, priority int, tags []string, dueDate string, description string, focus *taskEditorFocus) error {
 
 	maxX, maxY := g.Size()
 	widthTitle := maxX / 2
@@ -393,6 +404,39 @@ func _promptTask(
 		g.SetKeybinding("taskDialogTags", gocui.KeyCtrlK, gocui.ModNone, setCurrentViewCallback("taskDialogDueDate"))
 		// TODO: Add support for Ctrl+H (Stupidly enough, it overlaps with backspace and I couldn't find a way to distinguish between them)
 		g.SetKeybinding("taskDialogTags", gocui.KeyEnter, gocui.ModNone, _submitPromptTaskCallback(successCallback))
+	}
+
+	if _, err := g.View("taskDialogDescription"); err == nil {
+		if err := resizeTaskDialog(g); err != nil {
+			return err
+		}
+	}
+	if focus != nil && focus.view != "" {
+		if fv, err := g.View(focus.view); err == nil {
+			col := focus.col
+			line := focus.line
+			if focus.view == "taskDialogPriority" {
+				buf := []rune(fv.Buffer())
+				start := 0
+				for start < len(buf) && buf[start] == ' ' {
+					start++
+				}
+				col = start + focus.col
+			}
+			if line < 0 {
+				line = 0
+			}
+			if col < 0 {
+				col = 0
+			}
+			g.Cursor = true
+			if err := fv.SetCursor(col, line); err != nil {
+				return err
+			}
+			if _, err := g.SetCurrentView(focus.view); err != nil {
+				return err
+			}
+		}
 	}
 
 	return nil
