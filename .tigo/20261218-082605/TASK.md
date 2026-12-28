@@ -1,6 +1,6 @@
 # Complete mouse wheel routing across views and dialogs
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 55
 - TAGS: ui, mouse, ux
 

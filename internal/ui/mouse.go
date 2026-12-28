@@ -785,11 +785,95 @@ func mouseGlobalRight(g *gocui.Gui, v *gocui.View) error {
 	return openTaskContextMenu(g, mx, my)
 }
 
-func handleMouseWheel(g *gocui.Gui, v *gocui.View, delta int) error {
-	if !cfg.UI.Mouse || v == nil {
+func scrollViewByOrigin(v *gocui.View, delta int) error {
+	_, h := v.Size()
+	maxOY := max(0, v.LinesHeight()-h)
+	ox, oy := v.Origin()
+	oy = clampInt(oy+delta, 0, maxOY)
+	return v.SetOrigin(ox, oy)
+}
+
+func wheelBranches(v *gocui.View, delta int) error {
+	if len(branches) == 0 {
 		return nil
 	}
-	switch v.Name() {
+	target := clampInt(selectedBranch+delta, 0, len(branches)-1)
+	if target == selectedBranch {
+		return nil
+	}
+	selectedBranch = target
+	syncBranchesView(v, target)
+	return nil
+}
+
+func scrollCommitFiles(v *gocui.View, delta int) error {
+	lines := len(commitFiles)
+	if lines == 0 {
+		return nil
+	}
+	_, cy := v.Cursor()
+	_, oy := v.Origin()
+	index := oy + cy
+	target := clampInt(index+delta, 0, lines-1)
+	if target == index {
+		return nil
+	}
+	_, h := v.Size()
+	if h < 1 {
+		h = 1
+	}
+	if target < oy {
+		oy = target
+	}
+	if target >= oy+h {
+		oy = target - h + 1
+	}
+	oy = clampInt(oy, 0, max(0, lines-h))
+	if err := v.SetOrigin(0, oy); err != nil {
+		return err
+	}
+	return v.SetCursor(0, target-oy)
+}
+
+func isWheelKey(key gocui.Key) bool {
+	switch key {
+	case gocui.MouseWheelUp, gocui.MouseWheelDown, gocui.MouseWheelLeft, gocui.MouseWheelRight:
+		return true
+	}
+	return false
+}
+
+func handleMouseWheel(g *gocui.Gui, v *gocui.View, delta int) error {
+	if !mouseEnabled() || v == nil {
+		return nil
+	}
+	name := v.Name()
+	if taskMenu.Active {
+		if name != "contextMenu" {
+			return nil
+		}
+		return contextMenuMove(g, delta)
+	}
+	if ac.active {
+		if name != "autoComplete" {
+			return nil
+		}
+		if delta < 0 {
+			acPrev()
+		} else {
+			acNext()
+		}
+		return nil
+	}
+	if cur := g.CurrentView(); cur != nil && cur.Name() == "help" && name != "help" {
+		return nil
+	}
+	if modal, ok := activeModal(g); ok {
+		if !modal.allowed[name] && name != "autoComplete" && name != "contextMenu" && name != "help" {
+			return nil
+		}
+	}
+	switch name {
 	case "tasks":
 		if delta < 0 {
 			return tasksUp(g, v)
@@ -808,6 +892,32 @@ func handleMouseWheel(g *gocui.Gui, v *gocui.View, delta int) error {
 		return updateViews(g)
 	case "contextMenu":
 		return contextMenuMove(g, delta)
+	case "settings":
+		if !settingsState.Active || settingsState.InputMode != "" {
+			return nil
+		}
+		if delta < 0 {
+			return settingsMove(g, -1)
+		}
+		return settingsMove(g, 1)
+	case "branches":
+		return wheelBranches(v, delta)
+	case "commitFiles":
+		return scrollCommitFiles(v, delta)
+	case "taskDialogDescription", "commitBody":
+		v.MoveCursor(0, delta)
+		return nil
+	case "autoComplete":
+		if ac.active {
+			if delta < 0 {
+				acPrev()
+			} else {
+				acNext()
+			}
+		}
+		return nil
+	case "messageBox":
+		return scrollViewByOrigin(v, delta)
 	}
 	return nil
 }
@@ -884,6 +994,24 @@ func mouseEventFilter(g *gocui.Gui, ev *gocui.MouseEvent) {
 	}
 	if ev.Key == gocui.MouseRight {
 		ev.SkipCursor = true
+	}
+	if isWheelKey(ev.Key) {
+		top := ""
+		if ev.View != nil {
+			top = ev.View.Name()
+		}
+		if taskMenu.Active && top != "contextMenu" {
+			ev.Handled = true
+			return
+		}
+		if ac.active && top != "autoComplete" {
+			ev.Handled = true
+			return
+		}
+		if cur := g.CurrentView(); cur != nil && cur.Name() == "help" && top != "help" {
+			ev.Handled = true
+			return
+		}
 	}
 	if modal, ok := activeModal(g); ok {
 		if ev.View == nil {
