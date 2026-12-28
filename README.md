@@ -15,18 +15,33 @@ Features
 - **Git Integration**: Tracks session changes and provides a commit dialog with
   auto-filled messages.
 - **Git Blame**: Per-line metadata and description blame via `git blame`,
-  accessible with the `b` keybinding from any view.
+  accessible with the `b` keybinding from the tasks and details views.
 - **Jump History**: Every task selection is recorded in a history buffer.
   Use `[` and `]` to go back and forward through your navigation history.
 - **Hyperlinks**: Task references (`TASK(20260601-123456)`), URLs, file paths,
   and tags are recognized and clickable in the details view.
 - **Relative Dates**: Supports "tomorrow", "next week", "3 days", "2 months",
   etc. when setting due dates.
-- **Search**: RegEx-powered search across title, description, and tags. Filter
-  by tag by clicking on tag hyperlinks.
+- **Search**: RegEx-powered search across title, description, tags, and task
+  IDs, with live match counts and tag filtering.
+- **Recoverable Delete**: Deleted tasks move to a project-local `.trash/`
+  store; use `u` or `tigo -c undo` to restore them.
 - **Clipboard**: Yank individual detail fields or entire lines to the clipboard.
-- **Configurable**: YAML config with per-directory overrides for sort order,
-  default priority, frame style, showing closed tasks, and tag sorting.
+- **Mouse Support**: Optional mouse clicks, double-clicks, context menus, hover
+  highlighting, and wheel scrolling across dialogs and lists. Disable with
+  `ui.mouse: false`; full controls are in
+  [docs/KEYBINDINGS.md](docs/KEYBINDINGS.md#mouse).
+- **Settings Screen**: Edit and validate settings in-TUI (`S`), preview themes
+  live, and save/revert/default atomically.
+- **Themes**: Built-in named palettes plus custom TOML themes with live preview
+  in Settings (`docs/THEMES.md`).
+- **Configurable Keymap**: Override per-view keys in `config.yaml`; `?` opens a
+  searchable help browser and `:` opens a minimal command palette that can run
+  actions.
+- **Automatic Task Watch**: Polls task files and refreshes the list on external
+  changes (`ui.watch`, `ui.watch_interval`).
+- **Configurable**: YAML config with per-directory overrides for display,
+  sorting, input/mouse, watcher, themes, and keybindings.
 
 Installation
 ------------
@@ -72,7 +87,7 @@ Usage
 -----
 
 ```text
-tigo [root]
+tigo [root] [options]
 
 By default tigo looks for a `.tigo` directory in the current working directory
 or its parent directories and use that as the root directory of tasks. If
@@ -83,12 +98,13 @@ store directory directly. Paths without a task store are rejected.
 
     -h --help             Show this help and exit
     -v --version          Show the version and exit
-    --root <path>         Pin the task store root (any position in arguments)
+    --root <path>         Pin the task store root (or repository containing .tigo)
     --default-config      Print the default configuration and exit
     --user-config-path    Print the path to the user configuration and exit
     -c <command> [...]    Run a CLI command (use 'help' for available commands)
 
-`TIGO_ROOT` sets the default value for `--root`.
+Environment:
+    TIGO_ROOT             Default value for --root
 ```
 
 ### Keybindings (TUI)
@@ -101,36 +117,39 @@ automatically when task files change when `ui.watch` is enabled (default), with
 `ui.watch_interval` controlling the polling interval in milliseconds.
 
 - `q` / `Ctrl+C`: Quit Tigo
-- `?`: Show the searchable help browser (tabs, live filtering, paging, execute commands, mouse/wheel support)
-- `:`: Open the minimal command palette (flat list of common actions, search/run with Enter or double-click)
-- `n`: Create a new task
+- `?`: Show the searchable help browser (tabs, live filtering, paging, executable rows)
+- `:`: Open the minimal command palette (flat list of common actions; type to filter, `Enter` / double-click to run)
+- `n` / `a`: Create a new task
 - `e`: Edit the selected task
-- `d`: Delete the selected task
+- `d`: Delete the selected task (moves to trash; `u` undoes)
 - `H`: Hide/show CLOSED tasks
-- `j` / `<arrow-down>`: Cursor down in the task list
-- `k` / `<arrow-up>`: Cursor up in the task list
-- `h` / `<arrow-left>`: Move to the previous selectable item / focus tasks list
-- `l` / `<arrow-right>`: Move to the next selectable item / details view
+- `j` / `<arrow-down>`: Cursor down
+- `k` / `<arrow-up>`: Cursor up
+- `h` / `<arrow-left>`: Move left / focus tasks list
+- `l` / `<arrow-right>`: Move right / focus details view
 - `g` / `G`: Jump to the top/bottom
 - `L`: Focus the logs view
-- `b`: Show blame summary for the selected task or line
-- `p`: Push local commits to the remote
-- `P`: Pull commits from the remote
-- `/`: Search tasks by title, description or tags (supports RegEx)
-- `s`: Sort tasks by priority, due date, ID or title
+- `Ctrl+L` (logs view): Clear logs
+- `b`: Show blame summary or line blame
+- `/`: Search tasks by title, description, tags, or IDs (supports RegEx)
+- `s`: Sort tasks by priority, due date, ID, or title
+- `c`: Open the commit dialog (git repos)
+- `f` / `p` / `P`: Fetch / pull / push (git repos)
+- `B`: Switch git branch
 - `[` / `]`: Go back/forward in task navigation history
-- `y`: Yank (copy) the selected task's content to the clipboard
+- `y`: Yank (copy) the selected task or detail to the clipboard
 - `Y`: Yank the whole current line
-- `o`: Open the tasks containing directory in the file explorer
-- `O`: Open the selected task's TASK.md in the default editor
-- `r`: Refresh the task list (useful if tasks are modified outside Tigo)
+- `o`: Open the selected task's containing directory in file explorer
+- `O`: Open the selected task's `TASK.md` in the default editor
+- `r`: Refresh the task list manually
+- `S`: Open the Settings screen
 - `<alt+c>`: Open local Tigo config in the default editor
 - `<alt+r>`: Reload the Tigo configuration from disk
 - `` ` ``: Show the current Tigo directory
-- `<space>`: Toggle task status (OPEN/CLOSED) / Follow hyperlink
-- `<tab>`: Switch between different views (e.g., task list, task details)
-- `<enter>`: Submit dialogs / Go to the selected task's details
-- `<esc>`: Cancel dialogs / Clear search / Exit task details view
+- `<space>`: Toggle task status / follow hyperlink
+- `<tab>` / `<shift+tab>`: Switch views / fields
+- `<enter>`: Submit dialogs / run selected command / focus details
+- `<esc>`: Cancel dialogs / clear search / close popup
 
 ### CLI Commands
 
@@ -144,7 +163,8 @@ tigo -c create <title>        Create a new task
 tigo -c list                  List open tasks
 tigo -c show <id>             Show task details
 tigo -c edit <id>             Edit a task
-tigo -c delete <id>           Delete a task
+tigo -c delete <id>           Move a task to trash (use --permanent --yes to erase)
+tigo -c undo [id]             Restore the latest or matching trashed task
 tigo -c open <id>             Set task status to OPEN
 tigo -c close <id>            Set task status to CLOSED
 tigo -c tags                  Show task counts per tag
@@ -158,15 +178,16 @@ tigo -c stats                 Show task statistics
 Flags like `--status`, `--priority`, `--tags`, `--due`, `--description`, `--sort`,
 `--limit`, `--priority-min`, `--priority-max`, and `--tag` are available on
 applicable commands. `edit` also supports `--add-tag`, `--remove-tag`,
-`--append-description`, and `--description-file`.
-Use `tigo -c help <cmd>` for full usage details.
+`--append-description`, and `--description-file`. Delete and undo details are
+in [docs/DELETION.md](docs/DELETION.md). Use `tigo -c help <cmd>` for full usage.
 
 By default status-filtered commands include every status except `CLOSED`,
 matching the TUI. Use `--status open` to show only `OPEN` tasks, or `--status '*'`
 to include closed tasks as well. Custom statuses are supported by `edit --status`.
 
 Every command accepts `--json` (or `--format json`) to emit one JSON value on
-stdout instead of human text. `create --print-id` prints only the new task ID.
+stdout instead of human text; see [docs/CLI.md](docs/CLI.md) for the versioned
+`tigo.cli/v1` contract. `create --print-id` prints only the new task ID.
 
 Task Format
 -----------
@@ -192,11 +213,18 @@ relative expressions (`tomorrow`, `next week`, `3 days`, `2 months`) in the TUI.
 Configuration
 -------------
 
-Tigo looks for config in this order:
+Tigo loads configuration with this precedence:
 
-1. `$XDG_CONFIG_HOME/tigo/config.yaml` (or `~/.config/tigo/config.yaml`)
-2. `.tigo/config.yaml` in the current working directory (overrides user config for that directory)
-3. `$HOME/.local/share/tigo/config.yaml`
+1. `$XDG_CONFIG_HOME/tigo/config.yaml` (or `~/.config/tigo/config.yaml`) is
+   loaded first as the user base configuration.
+2. `.tigo/config.yaml` in the task store overrides the user configuration when
+   present.
+3. If no local config exists, `$HOME/.local/share/tigo/config.yaml` is used as a
+   fallback.
+4. Built-in defaults fill anything still unset.
+
+A local `.tigo/config.yaml` always takes precedence over the user file; invalid
+config is rejected without partially applying changes.
 
 ```yaml
 sort_by: id              # Sort tasks by id, priority, due-date, or title
@@ -216,11 +244,18 @@ ui:
 `ui.watch: false` disables automatic task-list refresh; press `r` to reload
 manually. `ui.watch_interval` accepts `10` to `3600000` milliseconds. Both
 settings can also be changed live from the Settings screen under Input.
+Per-view keybinding overrides live under `keys` (see
+[docs/KEYBINDINGS.md](docs/KEYBINDINGS.md)).
 See [docs/KEYBINDINGS.md](docs/KEYBINDINGS.md#mouse) for the complete mouse
 controls and `ui.mouse: false` opt-out behavior.
 
 Themes
 ------
+
+Open Settings (`S`) and activate the Theme row to choose from `default`,
+built-in palettes, and loaded custom themes. Highlighting an option previews
+the theme live across the UI; `Enter`/click applies it and `Esc` restores the
+previous theme.
 
 Tigo includes named color themes: `digo-dark` (default), `digo-light`,
 `catppuccin-mocha`, `catppuccin-latte`, `dracula`, `nord`, `gruvbox-dark`,
@@ -266,13 +301,15 @@ shows `↓N↑M` when ahead/behind, or `push`/`pull` during background operation
 Press `b` for git blame: task-level summary in the tasks view, per-line blame
 in the details view.
 
-Git commands are logged in the logs view (`L` to focus, `C` to clear).
-
 Contributing
 ------------
 
 Contributions are welcome! Feel free to open issues and submit pull requests. If you
 find Tigo useful, consider starring the repo on [GitHub](https://github.com/MPCodeWriter21/Tigo).
+
+Release history lives in [CHANGELOG.md](CHANGELOG.md). Run `go test ./...` and
+`go build ./...` before opening a pull request; Tigo uses the vendored
+`third_party/gocui` fork via a `go.mod` replacement.
 
 Inspired by
 -----------

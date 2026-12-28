@@ -17,8 +17,10 @@ readable on dark terminals.
 - `one-dark`
 - `monokai`
 
-Set `theme` in `config.yaml`, or edit it from the in-TUI settings screen.
-Press `Alt+R` to reload configuration and apply theme changes.
+Set `theme` in `config.yaml`, or select it from the in-TUI Settings screen under
+Appearance. The theme picker lists available options and previews the
+highlighted theme live; `Enter` or click applies it and `Esc` restores the
+previous theme. Press `Alt+R` to reload configuration and apply theme changes.
 
 Unknown names fall back to the default palette and show a warning in the
 status bar and logs.

@@ -1,20 +1,20 @@
-.TH TIGO 1 "2026-06-15" "tigo" "Tigo Manual"
+.TH TIGO 1 "2026-12-28" "tigo 1.2.0" "Tigo Manual"
 .SH NAME
 tigo \- terminal-based TODO/task management program
 .SH SYNOPSIS
 .B tigo
-[OPTIONS] [\fIroot\fR]
+[\fIroot\fR] [OPTIONS]
 .SH DESCRIPTION
 Tigo is a terminal-based TODO/task management program written in Go.
 Tasks are stored as \fBTASK.md\fR files inside timestamped directories,
 making them grep-able, diff-able, and git-friendly.
 .PP
-If a \fIroot\fR directory is provided, Tigo resolves it to its \fB.tigo\fR
-store if it is a repository directory, or uses it directly if it is already
-a \fB.tigo\fR store directory. A path without a task store is rejected.
-Otherwise Tigo walks up from the current working directory looking for a
-\fB.tigo\fR directory. If none exists, it falls back to
-\fB~/.local/share/tigo\fR.
+If a \fIroot\fR directory is provided (or \fB\-\-root\fR / \fBTIGO_ROOT\fR),
+Tigo resolves it to its \fB.tigo\fR store if it is a repository directory,
+or uses it directly if it is already a \fB.tigo\fR store directory. A path
+without a task store is rejected. Otherwise Tigo walks up from the current
+working directory looking for a \fB.tigo\fR directory. If none exists, it
+falls back to \fB~/.local/share/tigo\fR.
 .SH OPTIONS
 .TP
 .B \-\-root <path>
@@ -43,21 +43,28 @@ The following commands are available with the \fB\-c\fR flag:
 Show available commands or detailed help for a specific command.
 .TP
 .B create <title>
-Create a new task. Supports \fB\-\-priority\fR, \fB\-\-tags\fR, \fB\-\-due\fR, \fB\-\-description\fR.
+Create a new task. Supports \fB\-\-priority\fR, \fB\-\-tags\fR,
+\fB\-\-due\fR, \fB\-\-description\fR, and \fB\-\-print-id\fR.
 .TP
 .B list
-List tasks. Supports \fB\-\-status\fR, \fB\-\-tag\fR, \fB\-\-priority-min\fR, \fB\-\-priority-max\fR, \fB\-\-sort\fR, \fB\-\-limit\fR.
+List tasks. Supports \fB\-\-status\fR, \fB\-\-tag\fR, \fB\-\-priority-min\fR,
+\fB\-\-priority-max\fR, \fB\-\-sort\fR, and \fB\-\-limit\fR.
 .TP
 .B show <id>
 Show the full details of a task.
 .TP
 .B edit <id>
-Edit a task. Supports \fB\-\-title\fR, \fB\-\-priority\fR, \fB\-\-tags\fR, \fB\-\-add-tag\fR,
-\fB\-\-remove-tag\fR, \fB\-\-due\fR, \fB\-\-description\fR, \fB\-\-description-file\fR,
-\fB\-\-append-description\fR, \fB\-\-status\fR.
+Edit a task. Supports \fB\-\-title\fR, \fB\-\-priority\fR, \fB\-\-tags\fR,
+\fB\-\-add-tag\fR, \fB\-\-remove-tag\fR, \fB\-\-due\fR,
+\fB\-\-description\fR, \fB\-\-description-file\fR,
+\fB\-\-append-description\fR, and \fB\-\-status\fR.
 .TP
 .B delete <id>
-Permanently delete a task.
+Move a task to the project-local trash. Use \fB\-\-permanent \-\-yes\fR to
+erase it permanently; omitting \fB\-\-yes\fR fails without touching the task.
+.TP
+.B undo [id]
+Restore the latest trashed task or a trashed task matching \fIid\fR.
 .TP
 .B open <id>
 Set the task's status to OPEN.
@@ -66,7 +73,7 @@ Set the task's status to OPEN.
 Set the task's status to CLOSED.
 .TP
 .B tags
-Show task counts per tag. Supports \fB\-\-status\fR, \fB\-\-sort\fR.
+Show task counts per tag. Supports \fB\-\-status\fR and \fB\-\-sort\fR.
 .TP
 .B top <n>
 Show the top n tasks by priority. Supports \fB\-\-status\fR.
@@ -78,14 +85,16 @@ Show the next task due. Supports \fB\-\-status\fR.
 Show overdue tasks. Supports \fB\-\-status\fR.
 .TP
 .B search <query>
-Search tasks by title, description, tags, or task ID. Supports \fB\-\-status\fR, \fB\-\-limit\fR.
+Search tasks by title, description, tags, or task ID. Supports
+\fB\-\-status\fR and \fB\-\-limit\fR.
 Commands taking \fB<id>\fR accept a unique task-ID prefix or suffix.
 .TP
 .B stats
-Show task statistics (total, open, closed, overdue).
+Show task statistics (total, open, closed, other, overdue).
 .PP
-Every command accepts \\fB\\-\\-json\\fR or \\fB\\-\\-format json\\fR to emit
-structured JSON on stdout. \\fBcreate \\-\\-print-id\\fR prints only the new task ID.
+Every command accepts \fB\-\-json\fR or \fB\-\-format json\fR to emit one
+versioned \fBtigo.cli/v1\fR JSON object on stdout. \fBcreate \-\-print-id\fR
+prints only the new task ID.
 .SH KEYBINDINGS
 The following keybindings are available in the TUI:
 .TP
@@ -93,7 +102,11 @@ The following keybindings are available in the TUI:
 Quit Tigo.
 .TP
 .B \fB?\fR
-Show the help dialog.
+Open the searchable help browser (view tabs, live filter, paging, and
+executable command rows).
+.TP
+.B \fB:\fR
+Open the minimal command palette for common actions.
 .TP
 .B \fBn\fR, \fBa\fR
 Create a new task.
@@ -102,21 +115,24 @@ Create a new task.
 Edit the selected task.
 .TP
 .B \fBd\fR
-Delete the selected task.
+Delete the selected task (moves to trash).
+.TP
+.B \fBu\fR
+Undo the last deletion.
 .TP
 .B \fBH\fR
 Hide/show CLOSED tasks.
 .TP
-.B \fBj\fR, \fB\edarr\fR
+.B \fBj\fR, \fB\(da\fR
 Cursor down in the task list.
 .TP
-.B \fBk\fR, \fB\uarr\fR
+.B \fBk\fR, \fB\(ua\fR
 Cursor up in the task list.
 .TP
-.B \fBh\fR, \fB\larr\fR
+.B \fBh\fR, \fB\(la\fR
 Move to the previous selectable item / focus tasks list.
 .TP
-.B \fBl\fR, \fB\rarr\fR
+.B \fBl\fR, \fB\(ra\fR
 Move to the next selectable item / focus details view.
 .TP
 .B \fBg\fR, \fBG\fR
@@ -127,6 +143,9 @@ Go back/forward in task navigation history (jump list).
 .TP
 .B \fBL\fR
 Focus the logs view.
+.TP
+.B \fBctrl+l\fR (logs view)
+Clear logs.
 .TP
 .B \fBb\fR
 Show blame summary for the selected task or line.
@@ -147,25 +166,28 @@ Push commits to remote.
 Switch git branch.
 .TP
 .B \fB/\fR
-Search tasks by title, description, or tags (supports RegEx).
+Search tasks by title, description, tags, or ID (supports RegEx).
 .TP
 .B \fBs\fR
 Sort tasks by priority, due date, ID, or title.
 .TP
 .B \fBy\fR
-Copy the selected task line to the clipboard.
+Copy the selected task or detail to the clipboard.
 .TP
 .B \fBY\fR
 Copy the whole current line to the clipboard.
 .TP
 .B \fBo\fR
-Open the task's containing directory in the file explorer.
+Open the selected task's containing directory in the file explorer.
 .TP
 .B \fBO\fR
 Open the selected task's \fBTASK.md\fR in the default editor.
 .TP
 .B \fBr\fR
 Refresh the task list from disk.
+.TP
+.B \fBS\fR
+Open the Settings screen.
 .TP
 .B \fBAlt+C\fR
 Open the local Tigo config in the default editor.
@@ -177,30 +199,42 @@ Reload the Tigo configuration from disk.
 Show the current Tigo directory.
 .TP
 .B \fBSpace\fR
-Toggle task status (OPEN/CLOSED) / Follow hyperlink.
+Toggle task status / follow hyperlink.
 .TP
 .B \fBTab\fR
-Switch between views (task list, details, logs).
+Switch between views / fields.
 .TP
 .B \fBEnter\fR
-Submit dialogs / Go to the selected task's details.
+Submit dialogs / run selected help or palette command / go to details.
 .TP
 .B \fBEsc\fR
-Cancel dialogs / Clear search / Exit task details view.
+Cancel dialogs / clear search / close help and command palette.
+.SH MOUSE
+Mouse support is enabled by default and can be disabled with
+\fBui.mouse: false\fR. It provides task selection, double-click editing,
+right-click context menus, details field menus, editable-field caret
+placement, settings and dialog list interactions, autocomplete, help and
+command-palette tabs/rows, and wheel scrolling. Passive pointer motion does
+not move cursors. See \fIdocs/KEYBINDINGS.md\fR for the complete controls.
 .SH CONFIGURATION
-Tigo loads configuration from YAML files with the following precedence
-(highest wins):
+Tigo loads configuration from YAML files:
 .PP
-1. \fB.tigo/config.yaml\fR (local, per-directory override)
+1. \fB$XDG_CONFIG_HOME/tigo/config.yaml\fR (or
+   \fB~/.config/tigo/config.yaml\fR) is loaded as the user base configuration.
 .br
-2. \fB~/.config/tigo/config.yaml\fR (user config, XDG compliant)
+2. \fBconfig.yaml\fR in the task store root (normally \fB.tigo/config.yaml\fR)
+   overrides the user configuration when present.
 .br
-3. Built-in defaults
+3. If no local config exists, \fB~/.local/share/tigo/config.yaml\fR is used as
+   a fallback.
+.br
+4. Built-in defaults fill remaining values.
 .PP
 Configuration options:
 .TP
 .B sort_by
-Sort tasks by \fIid\fR, \fIpriority\fR, \fIdue-date\fR, or \fItitle\fR (default: id).
+Sort tasks by \fIid\fR, \fIpriority\fR, \fIdue-date\fR, or \fItitle\fR
+(default: id).
 .TP
 .B default_priority
 Default priority for new tasks (default: 50).
@@ -213,6 +247,34 @@ Show closed tasks in the list (default: false).
 .TP
 .B due_color_enabled
 Color due dates by proximity (default: true).
+.TP
+.B tag_sort_order
+Tag sort order: \fInone\fR, \fIalphabetical\fR,
+\fIreverse-alphabetical\fR, \fIlength\fR, or \fIreverse-length\fR
+(default: none).
+.TP
+.B theme
+Built-in or custom theme name (default: default). Built-in themes include
+digo-dark, digo-light, catppuccin-mocha, catppuccin-latte, dracula, nord,
+gruvbox-dark, gruvbox-light, solarized-dark, solarized-light, tokyo-night,
+one-dark, and monokai.
+.TP
+.B ui.mouse
+Enable terminal mouse support (default: true).
+.TP
+.B ui.watch
+Automatically refresh the task list when task files change (default: true).
+.TP
+.B ui.watch_interval
+Task file watcher polling interval in milliseconds, 10 to 3600000
+(default: 1000).
+.TP
+.B ui.theme_dir
+Directory of custom TOML palette files (empty uses the user config theme
+directory).
+.TP
+.B keys
+Per-view keybinding overrides; see \fIdocs/KEYBINDINGS.md\fR.
 .SH TASK STORAGE
 Each task is stored in a directory named \fBYYYYMMDD-HHmmss\fR containing a
 \fBTASK.md\fR file. The file format:
@@ -222,11 +284,14 @@ Each task is stored in a directory named \fBYYYYMMDD-HHmmss\fR containing a
 
 - STATUS: OPEN
 - PRIORITY: 70
-- TAGS: bug, UI
-- DUE: 2026-05-11
+[- TAGS: bug, UI]
+[- DUE: 2026-05-11]
 
 Description of the task goes here.
 .EE
+.PP
+Deleted tasks move to \fB<tigo-root>/.trash/\fR and can be restored with
+\fBu\fR or \fBtigo -c undo\fR.
 .SH FILES
 .TP
 \fB~/.local/share/tigo/\fR
@@ -237,6 +302,9 @@ User configuration file.
 .TP
 \fB.tigo/config.yaml\fR
 Local per-directory configuration override.
+.TP
+\fB<tigo-root>/.trash/\fR
+Recoverable deleted tasks.
 .SH AUTHORS
 Mehrad Pooryoussof (CodeWriter21).
 .SH SEE ALSO

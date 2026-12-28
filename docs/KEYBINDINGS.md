@@ -47,7 +47,7 @@ keys:
 ## Reserved keys
 
 - Keys bound in the effective `global` table cannot be bound in another view.
-  With defaults, `q`, `ctrl+c`, `?`, and `alt+?` are reserved for global
+  With defaults, `q`, `ctrl+c`, `?`, `alt+?`, and `:` are reserved for global
   actions. Rebinding a global action frees its old keys.
 - `ctrl+c` always quits. It may only be bound to `keys.global.quit`; binding
   it to any other action is rejected.
@@ -68,8 +68,10 @@ with `ui.watch_interval` in milliseconds (default `1000`, allowed range `10` to
 manually. Both watcher settings are available in the Settings screen under
 Input, and changing them takes effect immediately.
 
-Press `?` to open help. The popup lists the effective bindings for the active
-view plus global shortcuts, so overrides appear immediately.
+Press `?` to open the searchable help browser. It has tabs for each view plus
+`Global`, live filtering, paging, and executable rows; `:` opens the minimal
+command palette. Effective keymap overrides appear immediately in both. See the
+[Mouse section](#mouse) and the popup sections below for full controls.
 
 ## Mouse
 
@@ -321,7 +323,8 @@ Press `:` from a normal view to open a compact, keyboard-first command palette.
 | Click delete dialog button | `Enter` Delete, `Esc` Cancel |
 | Click help Close control / outside | `Esc` |
 | Click help tab / hover or click help row | `Tab`/`Shift+Tab`, `Left`/`Right`; arrows/page keys; type to filter |
-| Click help row once / double-click | Enter runs selected command |
+| Click help row | Selects/highlights row without running action |
+| Double-click help row | `Enter` runs selected command |
 | Type to filter command palette | `:` opens minimal palette; Enter/double-click runs selected command |
 | Wheel over list/editor/dialog | `j`/`k`, arrows, or scrolling keys for that view |
 | Click autocomplete item / hover | `Enter`/`Tab` accept; Up/Down select |
