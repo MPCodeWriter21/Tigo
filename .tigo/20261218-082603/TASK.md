@@ -1,6 +1,6 @@
 # Add mouse support to commit file and branch lists
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 55
 - TAGS: ui, mouse, git
 

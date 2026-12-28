@@ -187,8 +187,10 @@ var taskMenu contextMenuState
 const doubleClickWindow = 400 * time.Millisecond
 
 var (
-	lastTaskClickAt  time.Time
-	lastTaskClickRow int
+	lastTaskClickAt    time.Time
+	lastTaskClickRow   int
+	lastBranchClickAt  time.Time
+	lastBranchClickRow int
 )
 
 // layoutContextMenu places a popup at its anchor and clamps it inside the
@@ -651,6 +653,78 @@ func mouseEditableLeft(g *gocui.Gui, v *gocui.View) error {
 	return nil
 }
 
+func mouseCommitFilesLeft(g *gocui.Gui, v *gocui.View) error {
+	if !mouseEnabled() || v == nil {
+		return nil
+	}
+	_, cellY := clickCell(g, v)
+	_, oy := v.Origin()
+	row := cellY + oy
+	if row < 0 || row >= len(commitFiles) {
+		return nil
+	}
+	if _, err := g.SetCurrentView("commitFiles"); err != nil {
+		return err
+	}
+	g.Cursor = false
+	if err := v.SetCursor(0, cellY); err != nil {
+		return err
+	}
+	return toggleCommitFile(g, v)
+}
+
+func syncBranchesView(v *gocui.View, row int) {
+	_, oldOY := v.Origin()
+	h := 1
+	if _, sizeY := v.Size(); sizeY > 0 {
+		h = sizeY
+	}
+	oy := oldOY
+	if row < oy {
+		oy = row
+	}
+	if row-oy >= h {
+		oy = row - h + 1
+	}
+	maxOY := max(0, len(branches)-h)
+	if oy > maxOY {
+		oy = maxOY
+	}
+	if oy < 0 {
+		oy = 0
+	}
+	renderBranches(v)
+	_ = v.SetOrigin(0, oy)
+	_ = v.SetCursor(0, row-oy)
+}
+
+func mouseBranchesLeft(g *gocui.Gui, v *gocui.View) error {
+	if !mouseEnabled() || v == nil {
+		return nil
+	}
+	_, cellY := clickCell(g, v)
+	_, oy := v.Origin()
+	row := cellY + oy
+	if row < 0 || row >= len(branches) {
+		return nil
+	}
+	if _, err := g.SetCurrentView("branches"); err != nil {
+		return err
+	}
+	g.Cursor = false
+	now := time.Now()
+	double := isDoubleClick(now, lastBranchClickAt, row, lastBranchClickRow, doubleClickWindow)
+	lastBranchClickAt = now
+	lastBranchClickRow = row
+	selectedBranch = row
+	syncBranchesView(v, row)
+	if double {
+		lastBranchClickAt = time.Time{}
+		return submitSwitchBranch(g, v)
+	}
+	return nil
+}
+
 func mouseGlobalLeft(g *gocui.Gui, v *gocui.View) error {
 	if !cfg.UI.Mouse {
 		return nil
@@ -847,6 +921,12 @@ func initMouseBindings(g *gocui.Gui) error {
 		return err
 	}
 	if err := bind("details", gocui.MouseLeft, mouseDetailsLeft); err != nil {
+		return err
+	}
+	if err := bind("commitFiles", gocui.MouseLeft, mouseCommitFilesLeft); err != nil {
+		return err
+	}
+	if err := bind("branches", gocui.MouseLeft, mouseBranchesLeft); err != nil {
 		return err
 	}
 	if err := bind("logs", gocui.MouseLeft, mouseLogsLeft); err != nil {

@@ -34,6 +34,9 @@ var (
 	gitBehind       = 0
 	gitOpInProgress atomic.Int64
 	commitFiles     []commitFileItem
+	gitSwitchBranch = git.SwitchBranch
+	gitCommitAll    = git.CommitAll
+	gitCommitFiles  = git.CommitFiles
 )
 
 type sessionChange struct {
@@ -383,9 +386,9 @@ func submitCommit(g *gocui.Gui, v *gocui.View) error {
 	}
 
 	if allSelected {
-		git.CommitAll(tigoRoot, fullMsg)
+		gitCommitAll(tigoRoot, fullMsg)
 	} else {
-		git.CommitFiles(tigoRoot, fullMsg, selectedPaths)
+		gitCommitFiles(tigoRoot, fullMsg, selectedPaths)
 	}
 
 	clearSessionChanges()
@@ -489,7 +492,7 @@ func submitSwitchBranch(g *gocui.Gui, v *gocui.View) error {
 		return promptMessageBox(g, "Already on Branch", activeTheme.Warning.Render("Already on branch ")+activeTheme.Accent.Render(target)+activeTheme.Warning.Render("."), "", false)
 	}
 
-	out, err := git.SwitchBranch(tigoRoot, target)
+	out, err := gitSwitchBranch(tigoRoot, target)
 	logs.Append(logs.LevelGit, "Switched to branch %s:\n%s", target, out)
 	if err != nil {
 		g.DeleteView("branches")
