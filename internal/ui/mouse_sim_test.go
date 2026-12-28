@@ -102,7 +102,7 @@ func TestPassiveMouseMotionDoesNotMutateViews(t *testing.T) {
 		}); err != nil {
 			return err
 		}
-		return g.SetKeybinding("contextMenu", gocui.MouseMotion, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error {
+		return g.SetKeybinding("logs", gocui.MouseMotion, gocui.ModNone, func(g *gocui.Gui, v *gocui.View) error {
 			hovered++
 			return nil
 		})

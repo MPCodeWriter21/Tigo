@@ -1,6 +1,6 @@
 # Add hover selection to task context menu
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 65
 - TAGS: ui, mouse, ux
 

@@ -466,7 +466,7 @@ func contextMenuExecute(g *gocui.Gui, v *gocui.View) error {
 }
 
 func contextMenuMouseLeft(g *gocui.Gui, v *gocui.View) error {
-	if !cfg.UI.Mouse || !taskMenu.Active {
+	if !mouseEnabled() || !taskMenu.Active || v == nil {
 		return nil
 	}
 	_, cy := v.Cursor()
@@ -480,6 +480,28 @@ func contextMenuMouseLeft(g *gocui.Gui, v *gocui.View) error {
 	}
 	taskMenu.Selected = row
 	return contextMenuExecute(g, v)
+}
+
+// contextMenuMouseMotion updates the highlighted menu row as the pointer moves
+// over it. It never selects disabled items and never executes an action.
+func contextMenuMouseMotion(g *gocui.Gui, v *gocui.View) error {
+	if !mouseEnabled() || !taskMenu.Active || v == nil {
+		return nil
+	}
+	_, cellY, ok := mouseViewCell(g, v)
+	if !ok {
+		return nil
+	}
+	_, oy := v.Origin()
+	row := cellY + oy
+	if row < 0 || row >= len(taskMenu.Items) || taskMenu.Items[row].Disabled {
+		return nil
+	}
+	if taskMenu.Selected == row {
+		return nil
+	}
+	taskMenu.Selected = row
+	return renderContextMenu(g)
 }
 
 // --- Mouse handlers -------------------------------------------------------
@@ -848,6 +870,9 @@ func initMouseBindings(g *gocui.Gui) error {
 		}
 	}
 	if err := bind("contextMenu", gocui.MouseLeft, contextMenuMouseLeft); err != nil {
+		return err
+	}
+	if err := bind("contextMenu", gocui.MouseMotion, contextMenuMouseMotion); err != nil {
 		return err
 	}
 	if err := bind("contextMenu", gocui.KeyArrowDown, contextMenuDown); err != nil {
