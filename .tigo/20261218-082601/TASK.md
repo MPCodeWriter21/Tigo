@@ -1,6 +1,6 @@
 # Fix action bar chip hit testing and action view context
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 70
 - TAGS: ui, mouse, ux
 

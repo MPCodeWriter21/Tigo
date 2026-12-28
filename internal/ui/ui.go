@@ -537,7 +537,6 @@ func updateViews(g *gocui.Gui) error {
 		searchView.Title = fmt.Sprintf("/ %s", searchCount)
 	}
 	actionText, chips := buildActionBarText(cfg.UI.Mouse)
-	activeActionChips = chips
 	statusText := fmt.Sprintf("%s | %s", searchCount, actionText)
 	if spaceKeyText != "" {
 		statusText += " | " + strings.TrimSuffix(strings.TrimPrefix(spaceKeyText, "| "), " ")
@@ -546,8 +545,11 @@ func updateViews(g *gocui.Gui) error {
 	if lastDeletedID != "" {
 		statusText += fmt.Sprintf(" | u: Undo delete %s", lastDeletedID)
 	}
+	styledStatus := statusBarStyled(statusText, gitStatusString(g))
+	statusWidth, _ := statusBarView.Size()
+	activeActionChips = actionChipsForStatus(styledStatus, actionText, chips, statusWidth)
 	statusBarView.Clear()
-	fmt.Fprint(statusBarView, statusBarStyled(statusText, gitStatusString(g)))
+	fmt.Fprint(statusBarView, styledStatus)
 
 	// help view
 	helpView, err := g.View("help")

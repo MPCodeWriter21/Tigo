@@ -46,9 +46,9 @@ func buildActionBarText(mouse bool) (string, []actionChip) {
 			b.WriteString(" ")
 		}
 		if mouse {
-			start := len([]rune(b.String()))
+			start := displayWidth(b.String())
 			b.WriteString(fmt.Sprintf("[%s %s]", item.Key, item.Label))
-			end := len([]rune(b.String())) - 1
+			end := displayWidth(b.String()) - 1
 			chips = append(chips, actionChip{Key: item.Key, Label: item.Label, Start: start, End: end})
 		} else {
 			b.WriteString(fmt.Sprintf("%s:%s", item.Key, item.Label))
@@ -65,6 +65,54 @@ func hitActionChip(chips []actionChip, col int) (actionChip, bool) {
 		}
 	}
 	return actionChip{}, false
+}
+
+// actionChipsForStatus maps action-bar chips rendered inside the final status
+// line to visible status-bar display columns. It accounts for prefix text,
+// ANSI styling, and clipping at the status bar width.
+func actionChipsForStatus(statusLine, actionText string, chips []actionChip, width int) []actionChip {
+	if len(chips) == 0 {
+		return nil
+	}
+	plain := stripANSI(statusLine)
+	offset := 0
+	if actionText != "" {
+		if idx := strings.Index(plain, actionText); idx >= 0 {
+			offset = displayWidth(plain[:idx])
+		}
+	}
+	out := make([]actionChip, 0, len(chips))
+	for _, chip := range chips {
+		chip.Start += offset
+		chip.End += offset
+		if width > 0 {
+			if chip.Start >= width {
+				continue
+			}
+			if chip.End >= width {
+				chip.End = width - 1
+			}
+		}
+		if chip.Start <= chip.End {
+			out = append(out, chip)
+		}
+	}
+	return out
+}
+
+func actionBarOriginView(g *gocui.Gui) *gocui.View {
+	if g == nil {
+		return nil
+	}
+	if cur := g.CurrentView(); cur != nil && cur.Name() != "statusBar" && cur.Name() != "contextMenu" && cur.Name() != "autoComplete" {
+		return cur
+	}
+	for _, name := range []string{"tasks", "details", "logs"} {
+		if v, err := g.View(name); err == nil {
+			return v
+		}
+	}
+	return nil
 }
 
 var activeActionChips []actionChip
@@ -499,20 +547,24 @@ func mouseLogsLeft(g *gocui.Gui, _ *gocui.View) error {
 }
 
 func mouseStatusBarLeft(g *gocui.Gui, v *gocui.View) error {
-	if !cfg.UI.Mouse {
+	if !mouseEnabled() || v == nil {
 		return nil
 	}
 	if taskMenu.Active {
 		return closeContextMenu(g)
 	}
-	cx, _ := v.Cursor()
-	chip, ok := hitActionChip(activeActionChips, cx)
+	cellX, _ := clickCell(g, v)
+	chip, ok := hitActionChip(activeActionChips, cellX)
 	if !ok {
 		return nil
 	}
+	origin := actionBarOriginView(g)
+	if origin == nil {
+		origin = v
+	}
 	for _, item := range actionBarItems {
 		if item.Key == chip.Key {
-			return runActionBarAction(g, v, item.Slug)
+			return runActionBarAction(g, origin, item.Slug)
 		}
 	}
 	return nil
