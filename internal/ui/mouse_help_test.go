@@ -91,18 +91,22 @@ func setupHelpMouseSim(t *testing.T, originName string, mouse bool, open bool) (
 	return g, ts, origin, before
 }
 
-func helpLineWithClose(t *testing.T, hv *gocui.View) (int, int) {
+func helpLineWithClose(t *testing.T, g *gocui.Gui) (*gocui.View, int, int) {
 	t.Helper()
-	lines := hv.BufferLines()
+	footer, err := g.View("helpFooter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := footer.BufferLines()
 	for i, line := range lines {
 		plain := stripANSI(line)
 		if idx := strings.Index(plain, "[Close]"); idx >= 0 {
 			col := displayWidth(plain[:idx])
-			return i, col
+			return footer, i, col
 		}
 	}
-	t.Fatalf("no [Close] control found in help lines: %#v", lines)
-	return 0, 0
+	t.Fatalf("no [Close] control found in help footer lines: %#v", lines)
+	return footer, 0, 0
 }
 
 func clickHelpCell(t *testing.T, hv *gocui.View, ts *gocui.TestingScreen, cellX, cellY int) {
@@ -120,7 +124,11 @@ func TestHelpMouseInsideContentRetainsPopup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(hv.Buffer(), "[Close]") {
+	footer, err := g.View("helpFooter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(footer.Buffer(), "[Close]") {
 		t.Fatal("mouse-enabled help missing Close control")
 	}
 	// Click inside content (not the Close control).
@@ -132,8 +140,8 @@ func TestHelpMouseInsideContentRetainsPopup(t *testing.T) {
 		t.Fatalf("content click changed focus to %v", cur)
 	}
 	// Clicking the help text after the Close token on its line also retains.
-	closeLine, closeCol := helpLineWithClose(t, hv)
-	clickHelpCell(t, hv, ts, closeCol+len("[Close]  Close help"), closeLine)
+	footer, closeLine, closeCol := helpLineWithClose(t, g)
+	clickHelpCell(t, footer, ts, closeCol+len("[Close]  Close help"), closeLine)
 	if _, err := g.View("help"); err != nil {
 		t.Fatal("clicking Close line text outside token dismissed popup")
 	}
@@ -166,12 +174,8 @@ func TestHelpMouseInsideContentRetainsPopup(t *testing.T) {
 func TestHelpMouseCloseControlAndOutsideClick(t *testing.T) {
 	t.Run("close chip", func(t *testing.T) {
 		g, ts, origin, before := setupHelpMouseSim(t, "details", true, true)
-		hv, err := g.View("help")
-		if err != nil {
-			t.Fatal(err)
-		}
-		line, col := helpLineWithClose(t, hv)
-		clickHelpCell(t, hv, ts, col+1, line)
+		footer, line, col := helpLineWithClose(t, g)
+		clickHelpCell(t, footer, ts, col+1, line)
 		if _, err := g.View("help"); err == nil {
 			t.Fatal("Close chip did not close help")
 		}
@@ -239,7 +243,11 @@ func TestHelpMouseDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal("help did not open with mouse disabled")
 	}
-	if strings.Contains(hv.Buffer(), "[Close]") {
+	footer, err := g.View("helpFooter")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(footer.Buffer(), "[Close]") || strings.Contains(hv.Buffer(), "[Close]") {
 		t.Fatal("mouse-disabled help shows clickable Close control")
 	}
 	// Mouse clicks are inert in disabled mode and do not close help.

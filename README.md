@@ -101,7 +101,7 @@ automatically when task files change when `ui.watch` is enabled (default), with
 `ui.watch_interval` controlling the polling interval in milliseconds.
 
 - `q` / `Ctrl+C`: Quit Tigo
-- `?`: Show the help dialog
+- `?`: Show the searchable help browser (tabs, live filtering, paging, mouse/wheel support)
 - `n`: Create a new task
 - `e`: Edit the selected task
 - `d`: Delete the selected task

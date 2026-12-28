@@ -329,7 +329,11 @@ func resizeDialogs(g *gocui.Gui, maxX, maxY int) error {
 		acShow()
 	}
 
-	if v, err := g.View("help"); err == nil {
+	if helpPopupState.Active {
+		if err := layoutHelpPopup(g); err != nil {
+			return err
+		}
+	} else if v, err := g.View("help"); err == nil {
 		buf := v.Buffer()
 		width := 0
 		height := 1
@@ -554,26 +558,27 @@ func updateViews(g *gocui.Gui) error {
 	fmt.Fprint(statusBarView, styledStatus)
 
 	// help view
-	helpView, err := g.View("help")
-	if err == nil {
-		if g.CurrentView() != helpView {
-			g.DeleteView("help")
-		}
-		_, cy := helpView.Cursor()
-		oy = 0
-		_, helpHeight := helpView.Size()
-		cy = max(cy, helpHeight-3)
-		if cy < oy+3 {
-			oy = cy - 3
-		}
-		if cy > oy+helpHeight-3 {
-			oy = cy - helpHeight + 3
-		}
-		if oy < 0 {
+	if !helpPopupState.Active {
+		if helpView, err := g.View("help"); err == nil {
+			if g.CurrentView() != helpView {
+				g.DeleteView("help")
+			}
+			_, cy := helpView.Cursor()
 			oy = 0
+			_, helpHeight := helpView.Size()
+			cy = max(cy, helpHeight-3)
+			if cy < oy+3 {
+				oy = cy - 3
+			}
+			if cy > oy+helpHeight-3 {
+				oy = cy - helpHeight + 3
+			}
+			if oy < 0 {
+				oy = 0
+			}
+			helpView.SetOrigin(0, oy)
+			helpView.SetCursor(0, min(cy, helpView.LinesHeight()-2))
 		}
-		helpView.SetOrigin(0, oy)
-		helpView.SetCursor(0, min(cy, helpView.LinesHeight()-2))
 	}
 
 	// commitFiles view

@@ -903,11 +903,17 @@ func handleMouseWheel(g *gocui.Gui, v *gocui.View, delta int) error {
 		}
 		return nil
 	}
+	if helpPopupActive(g) {
+		if !isHelpViewName(name) {
+			return nil
+		}
+		return helpWheel(g, delta)
+	}
 	if cur := g.CurrentView(); cur != nil && cur.Name() == "help" && name != "help" {
 		return nil
 	}
 	if modal, ok := activeModal(g); ok {
-		if !modal.allowed[name] && name != "autoComplete" && name != "contextMenu" && name != "help" {
+		if !modal.allowed[name] && name != "autoComplete" && name != "contextMenu" && !isHelpViewName(name) {
 			return nil
 		}
 	}
@@ -1045,7 +1051,7 @@ func mouseEventFilter(g *gocui.Gui, ev *gocui.MouseEvent) {
 		}
 	}
 	if helpPopupActive(g) && (ev.Key == gocui.MouseLeft || ev.Key == gocui.MouseRight || ev.Key == gocui.MouseMiddle) {
-		if ev.View == nil || ev.View.Name() != "help" {
+		if ev.View == nil || !isHelpViewName(ev.View.Name()) {
 			_ = closeHelpPopup(g)
 			ev.Handled = true
 			return
@@ -1064,7 +1070,12 @@ func mouseEventFilter(g *gocui.Gui, ev *gocui.MouseEvent) {
 			ev.Handled = true
 			return
 		}
-		if cur := g.CurrentView(); cur != nil && cur.Name() == "help" && top != "help" {
+		if helpPopupActive(g) {
+			if top == "" || !isHelpViewName(top) {
+				ev.Handled = true
+				return
+			}
+		} else if cur := g.CurrentView(); cur != nil && cur.Name() == "help" && top != "help" {
 			ev.Handled = true
 			return
 		}
@@ -1077,7 +1088,7 @@ func mouseEventFilter(g *gocui.Gui, ev *gocui.MouseEvent) {
 		name := ev.View.Name()
 		// Popup views layered over a modal are allowed to keep their own
 		// handlers working.
-		if modal.allowed[name] || name == "autoComplete" || name == "contextMenu" || name == "help" {
+		if modal.allowed[name] || name == "autoComplete" || name == "contextMenu" || isHelpViewName(name) {
 			return
 		}
 		ev.Handled = true

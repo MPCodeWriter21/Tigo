@@ -242,14 +242,37 @@ keyboard editor.
 
 ### Help popup
 
-- With mouse enabled, help prepends a visible `[Close]  Close help (Esc/Enter)`
-  control. Clicking help content or text does not dismiss the popup. Clicking
-  the `[Close]` control, clicking outside the popup, `Enter`, or `Esc` closes it.
-  Wheel scrolling continues to work while reading.
-- Closing restores the originating view (tasks, details, logs, etc.), its
-  cursor and scroll origin, and the previous terminal cursor visibility.
-- With `ui.mouse: false`, the Close control is hidden and mouse clicks are inert;
-  `Enter`/`Esc` keyboard dismissal is unchanged.
+The help popup is a responsive searchable shortcut browser with pinned header,
+scrollable body, and pinned footer.
+
+- **Tabs**: opens on the originating view tab with its bindings plus a `Global`
+  section. The header tab strip includes `Global`, `Tasks`, `Details`, `Logs`,
+  `Help`, `Delete`, `Sort`, `Search`, `Commit`, and `Branches`. Click a visible
+  tab, or use `Tab`/`Shift+Tab` or `Left`/`Right` to cycle tabs. Switching tabs
+  clears the filter and resets the selection to the top.
+- **Live search**: start typing to filter the active tab live by key,
+  description, action, or section name. `Backspace` edits the query and
+  `Delete` clears it. `Esc` clears a non-empty query first, then a second `Esc`
+  closes help. `Enter` closes help. Typing shortcut characters such as `q` or
+  `?` filters the list instead of triggering shortcuts.
+- **Navigation**: `Up`/`Down`, `PgUp`/`PgDn`, `Home`/`End`, and the mouse wheel
+  move the selected row while keeping it visible. The footer shows the row
+  position (`Row N/M`). Empty results show a "No matching shortcuts" message.
+- **Mouse**: hovering a binding row highlights it without action; clicking a
+  row selects/highlights it without closing; clicks on header/search or empty
+  content are retained. Clicking a tab switches tabs. Clicking the footer
+  `[Close]` control or clicking outside the popup closes it; `Enter`/`Esc`
+  keyboard dismissal remains available.
+- **Sizing**: the popup uses up to about 90% of terminal width and height. Long
+  descriptions wrap with a hanging indent; narrow terminals stack keys above
+  descriptions. Header, search, footer, Close control, and scroll indicator
+  stay pinned while the body scrolls.
+- **Origin restoration**: closing restores the originating view (tasks, details,
+  logs, etc.), its cursor and scroll origin, and the previous terminal cursor
+  visibility.
+- **Mouse disabled**: with `ui.mouse: false`, the clickable Close control and
+  mouse interactions are inert/hidden; keyboard search, tabs, paging, and
+  Enter/Esc dismissal are unchanged.
 
 ### Keyboard equivalence
 
@@ -268,6 +291,7 @@ keyboard editor.
 | Click branch row / double-click | `j`/`k` selection; `Enter` switch branch |
 | Click delete dialog button | `Enter` Delete, `Esc` Cancel |
 | Click help Close control / outside | `Esc` or `Enter` |
+| Click help tab / hover or click help row | `Tab`/`Shift+Tab`, `Left`/`Right`; arrows/page keys; type to filter |
 | Wheel over list/editor/dialog | `j`/`k`, arrows, or scrolling keys for that view |
 | Click autocomplete item / hover | `Enter`/`Tab` accept; Up/Down select |
 
@@ -373,6 +397,13 @@ keyboard editor.
 | --- | --- | --- |
 | `scroll_down` | `down`, `j` | Scroll down |
 | `scroll_up` | `up`, `k` | Scroll up |
+
+While the help popup is open, its built-in browser controls take precedence:
+type to filter the active tab, `Backspace`/`Delete` edit/clear the filter,
+`Up`/`Down` and `PgUp`/`PgDn`/`Home`/`End` navigate, `Tab`/`Shift+Tab` and
+`Left`/`Right` switch tabs, `Enter` closes, and `Esc` clears the filter first
+then closes on a second press. Wheel scrolling works over the popup body,
+header, and footer; wheel events over the background are blocked.
 
 ## Delete confirmation (`deleteDialog`)
 
