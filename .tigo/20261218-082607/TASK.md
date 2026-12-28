@@ -1,6 +1,6 @@
 # Document mouse controls and opt-out behavior
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 20
 - TAGS: docs, mouse, keymap
 

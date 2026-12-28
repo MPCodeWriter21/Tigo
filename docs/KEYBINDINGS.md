@@ -55,13 +55,216 @@ keys:
 ## Reloading
 
 Press `Alt+R` in the tasks, details, or logs view to reload `config.yaml`.
-Keybindings, mouse support, and task filters are applied live. If the new
-config or keymap is invalid, the current config and keymap stay active and a
-message box reports the error. `Alt+C` opens the local config in your editor
-and reloads after the editor exits.
+Keybindings, mouse support, watcher settings, and task filters are applied live.
+If the new config or keymap is invalid, the current config and keymap stay active
+and a message box reports the error. `Alt+C` opens the local config in your
+editor and reloads after the editor exits.
+
+Task files are also watched automatically by default (`ui.watch: true`). Changes
+to, creation of, and deletion of task `TASK.md` files refresh the task list while
+preserving the selected task when possible. The polling interval is configurable
+with `ui.watch_interval` in milliseconds (default `1000`, allowed range `10` to
+`3600000`). Set `ui.watch: false` to disable automatic refresh; `r` still reloads
+manually. Both watcher settings are available in the Settings screen under
+Input, and changing them takes effect immediately.
 
 Press `?` to open help. The popup lists the effective bindings for the active
 view plus global shortcuts, so overrides appear immediately.
+
+## Mouse
+
+Mouse support is enabled by default and controlled by `ui.mouse` in
+`config.yaml` (or Mouse Support in the Settings screen):
+
+```yaml
+ui:
+  mouse: true
+```
+
+- `ui.mouse: true` enables click, double-click, right-click, hover, and wheel
+  handling. Changing the value through Settings or reloading the config applies
+  it live.
+- `ui.mouse: false` is a full opt-out. Every mouse handler and wheel route is a
+  no-op, hover is not delivered, modal/popup mouse interception still consumes
+  events, and mouse-only affordances (action-bar chips, settings footer chips,
+  the help Close control) are hidden. Keyboard behavior is unchanged.
+- Passive pointer motion is delivered only to explicit `MouseMotion` hover
+  bindings. Merely moving the pointer never moves a cursor, caret, selection,
+  highlight, or scroll origin; only clicks position cursors.
+- Mouse features require a terminal with mouse reporting enabled by the
+  terminal application. Many terminals reserve right-click or drag for native
+  selection/copy; hold `Shift` while clicking or dragging if your terminal
+  supports that override. Terminals may also differ in how they report button
+  releases, modifiers, and wheel events.
+
+### Action bar (status bar)
+
+When mouse support is enabled, the bottom status bar shows bracketed action
+chips after the search/task count and separators:
+
+```text
+Showing X of Y | [n New] [e Edit] [d Delete] [s Sort] [/ Search] [? Help] | ...
+```
+
+- Clicking any visible cell of a chip runs exactly that action, even when the
+  `Showing X of Y` prefix changes width or the status bar is clipped by a narrow
+  terminal. Clicking between chips, on plain status text, or outside the chips
+  does nothing.
+- Actions run with the active content view as their originating context. In
+  particular, Help shows the active view's shortcuts and closes back to that
+  view with its cursor state restored.
+- Chips are hidden and clicks do nothing when `ui.mouse: false`.
+
+### Task list (`tasks`)
+
+- Left-click a task row to focus the list and select that task. Clicking the
+  same row twice within 400 ms opens the Edit dialog for that task.
+- Right-click a task row to open the anchored context menu (Open, Edit, Toggle
+  Status, Copy, Undo Delete, Delete). The menu clamps to screen edges. It
+  captures the clicked task ID when it opens, so changes to ambient selection or
+  background wheel events cannot retarget it; if the captured task disappears,
+  the action is a safe no-op. Right-clicking another task retargets the menu.
+- Hovering an enabled menu item with the pointer updates the highlighted row via
+  `MouseMotion` without executing it. Disabled items (such as Undo Delete with
+  no trash entry) are never selected. Arrow keys, `j`/`k`, and the wheel still
+  move the menu selection.
+- `Copy` writes the captured task's clean `[STATUS] Title` text without ANSI
+  escapes or menu labels. `Open`, `Edit`, `Toggle Status`, and `Delete` act on
+  the captured task rather than whichever task is selected later.
+- The wheel over the task list moves the selection like `j`/`k`. While a context
+  menu is open, wheel events outside the menu and clicks on background views do
+  not retarget the menu; `Esc` and outside clicks close it without action.
+
+### Details (`details`)
+
+- Left-click focuses the details view; clicking a hyperlink (`TASK(id)`, URL,
+  tag, or relative file path) follows it as the `space` / `follow_detail` key
+  does when details is already focused.
+- Right-click anywhere in the rendered details content opens a field-aware
+  context menu anchored to the pointer. It resolves the clicked screen cell
+  through scroll origin and wrapped description rows to the clicked task, field,
+  and logical text offset.
+- `Copy` copies the exact clicked value: task ID, title, status, priority, due
+  date, clicked tag, clicked description line, or a URL/file-path/task-link token
+  under the pointer. `Edit` is offered only for editable fields (Title,
+  Priority, Due Date, Tags, Description). It opens the task editor focused on
+  that field with the caret at the clicked logical rune, clamped to valid line
+  boundaries; wrapped and scrolled description positions map to the correct
+  logical line and column. Non-editable fields such as ID and Status offer Copy
+  only. Right-click never follows a link.
+- Menu actions use the task ID and field/caret captured at open time, survive
+  ambient selection or detail-state changes, and close safely if the task
+  disappears. `Esc` and outside clicks close the menu without action.
+
+### Editable fields
+
+Click-to-focus and caret placement work in the task dialog fields (Title,
+Description, Priority, Due Date, Tags), task search, settings input, commit
+subject, and multiline commit body. Clicking focuses the field and places the
+caret at the clicked rune; wrapped lines map visual cells back to logical lines
+and columns, wide Unicode characters use terminal display widths, and clicks
+past a line end clamp to the line end. The Priority field accounts for its
+centered padding. Every click-to-focus field remains editable with its normal
+keyboard editor.
+
+### Settings
+
+- The Settings screen maps clicked content cells through the view origin to the
+  visible row, including after scrolling, search filtering, and group collapse.
+- Clicking a group header toggles collapse/expand. Clicking a boolean or enum
+  row applies and validates the next value, like `Enter`. Clicking an editable
+  text/integer row opens `settingsInput` focused with its caret placed; read-only
+  rows are no-ops. Clicks on blank lines, messages, or empty space do not select
+  an unrelated row.
+- With mouse support enabled, the footer shows clickable controls:
+  `[Save] [Revert] [Defaults] [Open Editor] [Close]`. They invoke the same
+  handlers, validation, and error messages as `Ctrl+S`, `Ctrl+R`, `Ctrl+D`,
+  `Ctrl+E`, and `Esc`. With mouse disabled, the footer reverts to keyboard hints
+  and clicks are inert.
+- `settingsInput` supports click-to-focus and caret placement; `Esc` cancels
+  and `Enter` submits as before.
+
+### Search and autocomplete
+
+- Click the search field to focus it and place the caret; live filtering still
+  updates as you type. `Enter` submits and `Esc` clears/closes as before.
+- The autocomplete popup (opened by `Task(` or `./` / `../` in the task
+  description and other multiline editors) supports clicking an item row to
+  select and accept it exactly like `Enter`/`Tab`, inserting the completion into
+  the recorded parent editor for both task and file-path modes. Clicked rows are
+  resolved through the popup's scroll origin; empty or out-of-range rows are
+  no-ops.
+- Hovering an item moves the highlighted selection via `MouseMotion` without
+  inserting text. Up/Down, `Enter`/`Tab`, and `Esc` remain keyboard-equivalent.
+- Clicking outside the popup dismisses it without completing or modifying the
+  parent editor text. Dismissing clears stale popup state so a later accept
+  cannot insert an old selection. While a popup is open, wheel events over the
+  background do not scroll underlying views; the wheel over the popup moves its
+  selection.
+
+### Git dialog lists
+
+- In the commit dialog, clicking a file row focuses `commitFiles` and toggles
+  that row's checkbox, matching `space` / `toggle_file`. Repeated clicks toggle
+  back, and `submitCommit` uses the clicked selections. Clicking empty list
+  space, the frame, or out-of-range rows does nothing.
+- In the branch switcher, clicking a branch row focuses the popup and updates
+  `selectedBranch`, highlight, cursor, and scroll origin to that row even in
+  scrolled lists. Double-clicking a branch activates it like `Enter`; a single
+  click followed by `Enter` also switches the clicked branch. Empty space/frame
+  clicks are no-ops. `Esc` closes the dialog, and keyboard navigation remains
+  intact.
+- The wheel scrolls both lists while keeping the active row/cursor visible;
+  wheel events over covered background views are blocked while a dialog is open.
+
+### Delete confirmation and modal blocking
+
+- The delete confirmation dialog hit-tests the displayed `[Enter] Delete` and
+  `[Esc] Cancel` button text using ANSI-stripped display columns (wide Unicode
+  safe). Only clicking the Confirm span confirms deletion; clicking the Cancel
+  span cancels; clicks elsewhere, empty line errors, and out-of-range clicks are
+  no-ops and never fall through to confirmation. When mouse is disabled, the
+  dialog is keyboard-only.
+- While a modal dialog is active (task editor, Settings / settings input,
+  commit dialog, branch switcher, sort menu, delete confirmation, or message
+  box), clicks and wheel events over covered background views are consumed and
+  cannot change background selection, text, cursor, or dialog state. Nested
+  message boxes restore their originating view, focus, cursor, and scroll state.
+- While a context menu or autocomplete popup is open, only the topmost popup
+  receives events at its pointer location; wheel events elsewhere are ignored.
+- Wheel scrolling also works in overflowing message boxes and help content;
+  `ui.mouse: false` disables all wheel handling.
+
+### Help popup
+
+- With mouse enabled, help prepends a visible `[Close]  Close help (Esc/Enter)`
+  control. Clicking help content or text does not dismiss the popup. Clicking
+  the `[Close]` control, clicking outside the popup, `Enter`, or `Esc` closes it.
+  Wheel scrolling continues to work while reading.
+- Closing restores the originating view (tasks, details, logs, etc.), its
+  cursor and scroll origin, and the previous terminal cursor visibility.
+- With `ui.mouse: false`, the Close control is hidden and mouse clicks are inert;
+  `Enter`/`Esc` keyboard dismissal is unchanged.
+
+### Keyboard equivalence
+
+| Mouse action | Keyboard equivalent |
+| --- | --- |
+| Click status-bar action chip | Its bracketed key (`n`, `e`, `d`, `s`, `/`, `?`) |
+| Left-click task row | Focus/select row (`j`/`k` + `Enter`/focus) |
+| Double-click task row | `e` (Edit task) |
+| Right-click task row | Context-menu actions matching Open/Edit/Toggle/Copy/Undo/Delete keys |
+| Hover menu/autocomplete item | Arrow keys / `j`/`k` selection (no activation) |
+| Click details field / right-click menu | `Enter`/`l` focus, `space` follow, `y` copy, `e` edit |
+| Click editable field | Focus field and place caret (`tab`/`Ctrl` navigation + arrows) |
+| Click settings row/header | `Enter` (activate/toggle/collapse) |
+| Click settings footer chip | `Ctrl+S` Save, `Ctrl+R` Revert, `Ctrl+D` Defaults, `Ctrl+E` Editor, `Esc` Close |
+| Click commit file row | `space` toggle file |
+| Click branch row / double-click | `j`/`k` selection; `Enter` switch branch |
+| Click delete dialog button | `Enter` Delete, `Esc` Cancel |
+| Click help Close control / outside | `Esc` or `Enter` |
+| Wheel over list/editor/dialog | `j`/`k`, arrows, or scrolling keys for that view |
+| Click autocomplete item / hover | `Enter`/`Tab` accept; Up/Down select |
 
 ## Global
 

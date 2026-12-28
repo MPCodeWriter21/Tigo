@@ -93,6 +93,13 @@ store directory directly. Paths without a task store are rejected.
 
 ### Keybindings (TUI)
 
+Full per-view keymaps live in [docs/KEYBINDINGS.md](docs/KEYBINDINGS.md).
+Mouse controls, popup dismissal, wheel routing, modal blocking, and the
+`ui.mouse` opt-out are documented in the
+[Mouse section](docs/KEYBINDINGS.md#mouse). The task list refreshes
+automatically when task files change when `ui.watch` is enabled (default), with
+`ui.watch_interval` controlling the polling interval in milliseconds.
+
 - `q` / `Ctrl+C`: Quit Tigo
 - `?`: Show the help dialog
 - `n`: Create a new task
@@ -204,6 +211,12 @@ ui:
   watch_interval: 1000   # Task file watcher polling interval in milliseconds (10-3600000)
   theme_dir: ""          # Custom theme TOML directory; empty uses the user config themes directory
 ```
+
+`ui.watch: false` disables automatic task-list refresh; press `r` to reload
+manually. `ui.watch_interval` accepts `10` to `3600000` milliseconds. Both
+settings can also be changed live from the Settings screen under Input.
+See [docs/KEYBINDINGS.md](docs/KEYBINDINGS.md#mouse) for the complete mouse
+controls and `ui.mouse: false` opt-out behavior.
 
 Themes
 ------
