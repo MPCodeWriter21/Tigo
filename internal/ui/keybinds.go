@@ -22,8 +22,9 @@ var keyHandlers map[string]map[string]keyHandler
 func init() {
 	keyHandlers = map[string]map[string]keyHandler{
 		"global": {
-			"help": promptHelpKeybindings,
-			"quit": quit,
+			"help":            promptHelpKeybindings,
+			"command_palette": promptCommandPalette,
+			"quit":            quit,
 		},
 		"tasks": {
 			"toggle_status":      toggleTaskStatus,

@@ -3,12 +3,14 @@ package ui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/awesome-gocui/gocui"
 )
 
 type helpPopupStateType struct {
 	Active         bool
+	Mode           string // "help" or "palette"
 	G              *gocui.Gui
 	OriginView     string
 	OriginalCursor bool
@@ -51,6 +53,7 @@ type helpItem struct {
 	KeysStyled  string
 	Description string
 	Action      string
+	Disabled    bool
 }
 
 type helpRowKind int
@@ -85,6 +88,8 @@ var (
 	helpHasCloseChip bool
 	helpBodyRows     int
 	helpInnerWidth   int
+	helpLastClickAt  time.Time
+	helpLastClickIdx int
 )
 
 func helpPopupActive(g *gocui.Gui) bool {
@@ -154,22 +159,83 @@ func helpTabForOrigin(origin string) string {
 	return "global"
 }
 
-func buildHelpEntries(tabID string) []helpItem {
-	tab := helpTabByID(tabID)
-	type group struct {
-		screen string
-		title  string
+type helpScreenGroup struct {
+	screen string
+	title  string
+}
+
+func helpScreenTargetView(screen string) (view string, requiresOpen bool, ok bool) {
+	switch screen {
+	case "tasks":
+		return "tasks", false, true
+	case "details":
+		return "details", false, true
+	case "logs":
+		return "logs", false, true
+	case "global":
+		return "", false, true
+	case "help":
+		return "", false, true
+	case "deleteDialog":
+		return "deleteDialog", true, true
+	case "sort":
+		return "sort", true, true
+	case "search":
+		return "search", true, true
+	case "commitSubject", "commitBody", "commitFiles":
+		return screen, true, true
+	case "branches":
+		return "branches", true, true
 	}
-	var groups []group
+	return "", false, false
+}
+
+func helpEntryUnavailable(g *gocui.Gui, screen string) bool {
+	view, _, ok := helpScreenTargetView(screen)
+	if !ok {
+		return true
+	}
+	if screen == "global" || screen == "help" {
+		return false
+	}
+	if g == nil || view == "" {
+		return true
+	}
+	_, err := g.View(view)
+	return err != nil
+}
+
+func helpGroupsForTab(tabID string) []helpScreenGroup {
+	tab := helpTabByID(tabID)
+	var groups []helpScreenGroup
 	for _, screen := range tab.Screens {
-		groups = append(groups, group{screen: screen, title: helpScreenTitle(screen)})
+		groups = append(groups, helpScreenGroup{screen: screen, title: helpScreenTitle(screen)})
 	}
 	if tab.IncludeGlobal && !strings.EqualFold(tab.ID, "global") {
-		groups = append(groups, group{screen: "global", title: "Global"})
+		groups = append(groups, helpScreenGroup{screen: "global", title: "Global"})
 	}
-	entries := make([]helpItem, 0, 48)
-	for _, g := range groups {
-		bindings := activeKeymap.Bindings(g.screen)
+	return groups
+}
+
+func helpGroupsForPalette() []helpScreenGroup {
+	groups := make([]helpScreenGroup, 0, len(helpTabs)+3)
+	seen := map[string]bool{}
+	for _, tab := range helpTabs {
+		for _, screen := range tab.Screens {
+			if seen[screen] {
+				continue
+			}
+			seen[screen] = true
+			groups = append(groups, helpScreenGroup{screen: screen, title: helpScreenTitle(screen)})
+		}
+	}
+	return groups
+}
+
+func buildHelpEntries(popupG *gocui.Gui, groups []helpScreenGroup) []helpItem {
+	entries := make([]helpItem, 0, 64)
+	for _, group := range groups {
+		bindings := activeKeymap.Bindings(group.screen)
 		for _, binding := range bindings {
 			if len(binding.Defaults) == 0 {
 				continue
@@ -182,12 +248,13 @@ func buildHelpEntries(tabID string) []helpItem {
 				styledKeys = append(styledKeys, activeTheme.HelpKey.Render(display))
 			}
 			entries = append(entries, helpItem{
-				Screen:      g.screen,
-				Section:     g.title,
+				Screen:      group.screen,
+				Section:     group.title,
 				KeysPlain:   strings.Join(plainKeys, ", "),
 				KeysStyled:  strings.Join(styledKeys, ", "),
 				Description: binding.Description,
 				Action:      binding.Action,
+				Disabled:    helpEntryUnavailable(popupG, group.screen),
 			})
 		}
 	}
@@ -349,7 +416,11 @@ func buildHelpVisualRows(entries []helpItem, width int) ([]helpVisualRow, []int)
 		}
 		starts[i] = len(rows)
 		prefixPlain, prefixStyled, selected, hovered := helpEntryPrefix(i)
-		descLines := wrapHelpText(entry.Description, descWidth)
+		displayDesc := entry.Description
+		if entry.Disabled {
+			displayDesc += " (unavailable)"
+		}
+		descLines := wrapHelpText(displayDesc, descWidth)
 		firstDesc := ""
 		if len(descLines) > 0 {
 			firstDesc = descLines[0]
@@ -364,6 +435,8 @@ func buildHelpVisualRows(entries []helpItem, width int) ([]helpVisualRow, []int)
 					style = activeTheme.SelectedAccent
 				}
 				firstStyled = style.Render(prefixPlain + entry.KeysPlain)
+			} else if entry.Disabled {
+				firstStyled = prefixStyled + activeTheme.Muted.Render(entry.KeysPlain)
 			} else {
 				firstStyled = prefixStyled + entry.KeysStyled
 			}
@@ -374,6 +447,8 @@ func buildHelpVisualRows(entries []helpItem, width int) ([]helpVisualRow, []int)
 					styled := activeTheme.Body.Render(plain)
 					if selected {
 						styled = activeTheme.Selected.Render(plain)
+					} else if entry.Disabled {
+						styled = activeTheme.Muted.Render(plain)
 					}
 					rows = append(rows, helpVisualRow{Kind: helpRowContinuation, Entry: i, Text: styled, Plain: plain})
 				}
@@ -390,6 +465,8 @@ func buildHelpVisualRows(entries []helpItem, width int) ([]helpVisualRow, []int)
 				style = activeTheme.SelectedAccent
 			}
 			firstStyled = style.Render(firstPlain)
+		} else if entry.Disabled {
+			firstStyled = prefixStyled + activeTheme.Muted.Render(entry.KeysPlain+strings.Repeat(" ", pad)+"  "+firstDesc)
 		} else {
 			firstStyled = prefixStyled + entry.KeysStyled + strings.Repeat(" ", pad) + "  " + activeTheme.Body.Render(firstDesc)
 		}
@@ -400,6 +477,8 @@ func buildHelpVisualRows(entries []helpItem, width int) ([]helpVisualRow, []int)
 			styled := activeTheme.Body.Render(plain)
 			if selected {
 				styled = activeTheme.Selected.Render(plain)
+			} else if entry.Disabled {
+				styled = activeTheme.Muted.Render(plain)
 			}
 			rows = append(rows, helpVisualRow{Kind: helpRowContinuation, Entry: i, Text: styled, Plain: plain})
 		}
@@ -494,13 +573,16 @@ func buildHelpFooterLine(width, selected, total int) string {
 	leftPlain := closePlain
 	leftStyled := closeStyled
 	if closePlain != "" {
-		leftPlain += "  Close help (Esc/Enter)"
-		leftStyled += "  " + activeTheme.Muted.Render("Close help (Esc/Enter)")
+		leftPlain += "  Close help (Esc)"
+		leftStyled += "  " + activeTheme.Muted.Render("Close help (Esc)")
 	} else {
-		leftPlain = "Esc/Enter: close"
+		leftPlain = "Esc: close"
 		leftStyled = activeTheme.Muted.Render(leftPlain)
 	}
-	hintsPlain := "Tab: views  Type: filter  Arrows/PgUp/PgDn: scroll"
+	hintsPlain := "Tab: views  Type: filter  Enter: run  PgUp/PgDn: page"
+	if helpPopupState.Mode == "palette" {
+		hintsPlain = "Type: filter  Enter/dbl-click: run  PgUp/PgDn: page"
+	}
 	scrollPlain := "0/0"
 	if total > 0 && selected >= 0 {
 		scrollPlain = fmt.Sprintf("Row %d/%d", selected+1, total)
@@ -552,7 +634,10 @@ func renderHelp(g *gocui.Gui) error {
 	helpInnerWidth = width
 	helpBodyRows = bodyRows
 
-	allEntries := buildHelpEntries(helpPopupState.ActiveTab)
+	allEntries := buildHelpEntries(g, helpGroupsForTab(helpPopupState.ActiveTab))
+	if helpPopupState.Mode == "palette" {
+		allEntries = buildHelpEntries(g, helpGroupsForPalette())
+	}
 	entries := filterHelpEntries(allEntries, helpPopupState.Query)
 	helpFiltered = entries
 	if len(entries) == 0 {
@@ -598,10 +683,19 @@ func renderHelp(g *gocui.Gui) error {
 	}
 	_ = body.SetCursor(0, cursorY)
 
-	tabStyled, hits := buildHelpTabLine(width)
-	helpTabHits = hits
 	header.Clear()
-	writelnThemed(header, tabStyled)
+	if helpPopupState.Mode == "palette" {
+		headerLabel := "Command Palette"
+		if helpPopupState.Query == "" {
+			headerLabel += "  (all commands; dialog commands become available when their dialog is open)"
+		}
+		writelnThemed(header, activeTheme.Title.Render(headerLabel))
+		helpTabHits = nil
+	} else {
+		tabStyled, hits := buildHelpTabLine(width)
+		helpTabHits = hits
+		writelnThemed(header, tabStyled)
+	}
 	writelnThemed(header, buildHelpSearchLine(len(entries)))
 	_ = header.SetOrigin(0, 0)
 	_ = header.SetCursor(0, 0)
@@ -657,7 +751,11 @@ func layoutHelpPopup(g *gocui.Gui) error {
 		return err
 	}
 	applyPaletteToView(frame)
-	frame.Title = " Help / Keybindings "
+	title := " Help / Keybindings "
+	if helpPopupState.Mode == "palette" {
+		title = " Command Palette "
+	}
+	frame.Title = title
 	frame.Frame = true
 	frame.Wrap = false
 	frame.Editable = false
@@ -711,6 +809,8 @@ func closeHelpPopup(g *gocui.Gui) error {
 	helpTabHits = nil
 	helpHasCloseChip = false
 	helpCloseHit = hitSpan{}
+	helpLastClickAt = time.Time{}
+	helpLastClickIdx = 0
 	for _, view := range []string{"help", "helpHeader", "helpFooter", "helpFrame"} {
 		g.DeleteKeybindings(view)
 		_ = g.DeleteView(view)
@@ -796,6 +896,9 @@ func helpHandleEsc(g *gocui.Gui, _ *gocui.View) error {
 }
 
 func helpSwitchTab(g *gocui.Gui, tabID string) error {
+	if helpPopupState.Mode == "palette" {
+		return nil
+	}
 	if helpTabByID(tabID).ID != tabID {
 		return nil
 	}
@@ -808,7 +911,7 @@ func helpSwitchTab(g *gocui.Gui, tabID string) error {
 }
 
 func helpCycleTab(g *gocui.Gui, delta int) error {
-	if len(helpTabs) == 0 {
+	if helpPopupState.Mode == "palette" || len(helpTabs) == 0 {
 		return nil
 	}
 	idx := 0
@@ -906,7 +1009,64 @@ func helpWheel(g *gocui.Gui, delta int) error {
 	return helpMoveSelection(g, delta)
 }
 
+func helpExecuteSelected(g *gocui.Gui) error {
+	if helpPopupState.Selected < 0 || helpPopupState.Selected >= len(helpFiltered) {
+		return nil
+	}
+	entry := helpFiltered[helpPopupState.Selected]
+	if entry.Disabled {
+		return nil
+	}
+	if entry.Screen == "help" {
+		switch entry.Action {
+		case "scroll_down":
+			return helpMoveSelection(g, 1)
+		case "scroll_up":
+			return helpMoveSelection(g, -1)
+		}
+		return nil
+	}
+	if err := closeHelpPopup(g); err != nil {
+		return err
+	}
+	return executeHelpAction(g, entry)
+}
+
+func executeHelpAction(g *gocui.Gui, entry helpItem) error {
+	handler := keyHandlers[entry.Screen][entry.Action]
+	if handler == nil {
+		return nil
+	}
+	if entry.Screen == "global" {
+		origin := g.CurrentView()
+		if origin == nil {
+			origin, _ = g.View("tasks")
+		}
+		return handler(g, origin)
+	}
+	target, _, ok := helpScreenTargetView(entry.Screen)
+	if !ok || target == "" {
+		return nil
+	}
+	targetView, err := g.View(target)
+	if err != nil {
+		return nil
+	}
+	if _, err := g.SetCurrentView(target); err != nil {
+		return err
+	}
+	return handler(g, targetView)
+}
+
+func promptCommandPalette(g *gocui.Gui, v *gocui.View) error {
+	return openHelpPopup(g, v, "palette")
+}
+
 func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
+	return openHelpPopup(g, v, "help")
+}
+
+func openHelpPopup(g *gocui.Gui, v *gocui.View, mode string) error {
 	if helpPopupState.Active {
 		_ = closeHelpPopup(g)
 	}
@@ -918,12 +1078,17 @@ func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
 	if origin != nil && origin.Name() != "" {
 		originName = origin.Name()
 	}
+	activeTab := helpTabForOrigin(originName)
+	if mode == "palette" {
+		activeTab = "global"
+	}
 	state := helpPopupStateType{
 		Active:         true,
+		Mode:           mode,
 		G:              g,
 		OriginView:     originName,
 		OriginalCursor: g.Cursor,
-		ActiveTab:      helpTabForOrigin(originName),
+		ActiveTab:      activeTab,
 		Selected:       0,
 		HoverEntry:     -1,
 	}
@@ -933,6 +1098,8 @@ func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
 		state.OriginValid = true
 	}
 	helpPopupState = state
+	helpLastClickAt = time.Time{}
+	helpLastClickIdx = 0
 	for _, name := range []string{"help", "helpHeader", "helpFooter", "helpFrame"} {
 		g.DeleteKeybindings(name)
 	}
@@ -944,8 +1111,8 @@ func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
 	bind := func(view string, key any, handler func(*gocui.Gui, *gocui.View) error) error {
 		return g.SetKeybinding(view, key, gocui.ModNone, handler)
 	}
-	closeHandler := func(g *gocui.Gui, _ *gocui.View) error { return closeHelpPopup(g) }
-	if err := bind("help", gocui.KeyEnter, closeHandler); err != nil {
+	executeHandler := func(g *gocui.Gui, _ *gocui.View) error { return helpExecuteSelected(g) }
+	if err := bind("help", gocui.KeyEnter, executeHandler); err != nil {
 		return err
 	}
 	if err := bind("help", gocui.KeyEsc, helpHandleEsc); err != nil {
@@ -1029,11 +1196,18 @@ func mouseHelpBodyLeft(g *gocui.Gui, v *gocui.View) error {
 	if entry < 0 || entry >= len(helpFiltered) {
 		return nil
 	}
+	now := time.Now()
+	double := isDoubleClick(now, helpLastClickAt, entry, helpLastClickIdx, doubleClickWindow)
+	helpLastClickAt = now
+	helpLastClickIdx = entry
 	if helpPopupState.Selected != entry {
 		helpPopupState.Selected = entry
-		return renderHelp(g)
 	}
-	return nil
+	if double {
+		helpLastClickAt = time.Time{}
+		return helpExecuteSelected(g)
+	}
+	return renderHelp(g)
 }
 
 func mouseHelpBodyMotion(g *gocui.Gui, v *gocui.View) error {

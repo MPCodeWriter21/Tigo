@@ -253,16 +253,22 @@ scrollable body, and pinned footer.
 - **Live search**: start typing to filter the active tab live by key,
   description, action, or section name. `Backspace` edits the query and
   `Delete` clears it. `Esc` clears a non-empty query first, then a second `Esc`
-  closes help. `Enter` closes help. Typing shortcut characters such as `q` or
-  `?` filters the list instead of triggering shortcuts.
+  closes help. Typing shortcut characters such as `q` or `?` filters the list
+  instead of triggering shortcuts.
 - **Navigation**: `Up`/`Down`, `PgUp`/`PgDn`, `Home`/`End`, and the mouse wheel
   move the selected row while keeping it visible. The footer shows the row
   position (`Row N/M`). Empty results show a "No matching shortcuts" message.
-- **Mouse**: hovering a binding row highlights it without action; clicking a
-  row selects/highlights it without closing; clicks on header/search or empty
-  content are retained. Clicking a tab switches tabs. Clicking the footer
-  `[Close]` control or clicking outside the popup closes it; `Enter`/`Esc`
-  keyboard dismissal remains available.
+- **Execution**: pressing `Enter` or double-clicking a binding row runs that
+  command and closes the popup. Commands for `Tasks`, `Details`, and `Logs`
+  focus their target view first; global commands run from the originating view.
+  Dialog-only commands (delete confirmation, sort, search prompt, commit fields,
+  branch switcher) are shown as `(unavailable)` and are no-ops unless that
+  dialog is already open.
+- **Mouse**: hovering a binding row highlights it without action; single-click
+  selects/highlights the row; double-click runs it; clicks on header/search or
+  empty content are retained. Clicking a tab switches tabs. Clicking the footer
+  `[Close]` control or clicking outside the popup closes it; `Esc` remains the
+  keyboard dismissal path (`Esc` clears a filter first).
 - **Sizing**: the popup uses up to about 90% of terminal width and height. Long
   descriptions wrap with a hanging indent; narrow terminals stack keys above
   descriptions. Header, search, footer, Close control, and scroll indicator
@@ -271,8 +277,26 @@ scrollable body, and pinned footer.
   logs, etc.), its cursor and scroll origin, and the previous terminal cursor
   visibility.
 - **Mouse disabled**: with `ui.mouse: false`, the clickable Close control and
-  mouse interactions are inert/hidden; keyboard search, tabs, paging, and
-  Enter/Esc dismissal are unchanged.
+  mouse interactions are inert/hidden; keyboard search, tabs, paging, execution,
+  and `Esc` dismissal are unchanged.
+
+### Command palette (`:`)
+
+Press `:` from a normal view to open the command palette. It uses the same
+searchable list layout as help, but lists all keymap commands across every view
+without tabs and starts ready for filtering by typing.
+
+- Type to filter all commands by key, description, action, or section; use
+  `Backspace`/`Delete` to edit/clear, arrows and `PgUp`/`PgDn`/`Home`/`End` to
+  navigate, and `Esc` to close (`Esc` clears a filter first).
+- `Enter` or double-click runs the selected command. View-specific commands
+  focus `Tasks`, `Details`, or `Logs` before running; global commands run in the
+  originating view. Dialog-only commands are disabled unless their dialog is
+  open.
+- The global command-palette key is configurable as `keys.global.command_palette`
+  (default `:`). Mouse scrolling, hover highlighting, row click/double-click,
+  close control, outside-click dismissal, and `ui.mouse: false` behavior match
+  the help browser.
 
 ### Keyboard equivalence
 
@@ -290,8 +314,10 @@ scrollable body, and pinned footer.
 | Click commit file row | `space` toggle file |
 | Click branch row / double-click | `j`/`k` selection; `Enter` switch branch |
 | Click delete dialog button | `Enter` Delete, `Esc` Cancel |
-| Click help Close control / outside | `Esc` or `Enter` |
+| Click help Close control / outside | `Esc` |
 | Click help tab / hover or click help row | `Tab`/`Shift+Tab`, `Left`/`Right`; arrows/page keys; type to filter |
+| Click help row once / double-click | Enter runs selected command |
+| Type to filter command palette | `:` opens palette; same list/search/execution controls as help |
 | Wheel over list/editor/dialog | `j`/`k`, arrows, or scrolling keys for that view |
 | Click autocomplete item / hover | `Enter`/`Tab` accept; Up/Down select |
 
@@ -300,6 +326,7 @@ scrollable body, and pinned footer.
 | Action | Default keys | Description |
 | --- | --- | --- |
 | `help` | `?`, `alt+?` | Show help / keybindings |
+| `command_palette` | `:` | Open command palette |
 | `quit` | `q`, `ctrl+c` | Quit the application |
 
 ## Tasks (`tasks`)
@@ -401,9 +428,10 @@ scrollable body, and pinned footer.
 While the help popup is open, its built-in browser controls take precedence:
 type to filter the active tab, `Backspace`/`Delete` edit/clear the filter,
 `Up`/`Down` and `PgUp`/`PgDn`/`Home`/`End` navigate, `Tab`/`Shift+Tab` and
-`Left`/`Right` switch tabs, `Enter` closes, and `Esc` clears the filter first
-then closes on a second press. Wheel scrolling works over the popup body,
-header, and footer; wheel events over the background are blocked.
+`Left`/`Right` switch tabs, `Enter` runs the selected command, and `Esc`
+clears the filter first then closes on a second press. Wheel scrolling works
+over the popup body, header, and footer; wheel events over the background are
+blocked.
 
 ## Delete confirmation (`deleteDialog`)
 

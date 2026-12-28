@@ -19,15 +19,26 @@ type helpOriginState struct {
 
 func setupHelpMouseSim(t *testing.T, originName string, mouse bool, open bool) (*gocui.Gui, *gocui.TestingScreen, *gocui.View, helpOriginState) {
 	t.Helper()
+	var opener func(*gocui.Gui, *gocui.View) error
+	if open {
+		opener = promptHelpKeybindings
+	}
+	return setupHelpPopupSim(t, originName, mouse, opener)
+}
+
+func setupHelpPopupSim(t *testing.T, originName string, mouse bool, opener func(*gocui.Gui, *gocui.View) error) (*gocui.Gui, *gocui.TestingScreen, *gocui.View, helpOriginState) {
+	t.Helper()
 	oldCfg, oldRoot := cfg, tigoRoot
 	oldTasks, oldAll, oldCount, oldSelected := tasks, allTasks, allTasksCount, selectedTask
 	oldSearch, oldMenu := searchQuery, taskMenu
 	oldHelp := helpPopupState
+	oldClip := clipboardWrite
 	t.Cleanup(func() {
 		cfg, tigoRoot = oldCfg, oldRoot
 		tasks, allTasks, allTasksCount, selectedTask = oldTasks, oldAll, oldCount, oldSelected
 		searchQuery, taskMenu = oldSearch, oldMenu
 		helpPopupState = oldHelp
+		clipboardWrite = oldClip
 	})
 
 	root := t.TempDir()
@@ -81,8 +92,8 @@ func setupHelpMouseSim(t *testing.T, originName string, mouse bool, open bool) (
 		cx, _ := origin.Cursor()
 		ox, _ := origin.Origin()
 		before = helpOriginState{cx: cx, cy: cy, ox: ox, oy: oy, cursor: g.Cursor}
-		if open {
-			return promptHelpKeybindings(g, origin)
+		if opener != nil {
+			return opener(g, origin)
 		}
 		return nil
 	}, func(g *gocui.Gui) error {
@@ -210,26 +221,6 @@ func TestHelpMouseCloseControlAndOutsideClick(t *testing.T) {
 		}
 		if ox, oy := origin.Origin(); ox != before.ox || oy != before.oy {
 			t.Fatalf("details origin = %d,%d, want %d,%d", ox, oy, before.ox, before.oy)
-		}
-		if g.Cursor != before.cursor {
-			t.Fatalf("cursor visibility = %v, want %v", g.Cursor, before.cursor)
-		}
-	})
-
-	t.Run("Enter closes", func(t *testing.T) {
-		g, ts, origin, before := setupHelpMouseSim(t, "tasks", true, true)
-		if _, err := g.View("help"); err != nil {
-			t.Fatal("help did not open")
-		}
-		ts.SendKeySync(gocui.KeyEnter)
-		if _, err := g.View("help"); err == nil {
-			t.Fatal("Enter did not close help")
-		}
-		if cur := g.CurrentView(); cur == nil || cur.Name() != "tasks" {
-			t.Fatalf("focus after Enter = %v, want tasks", cur)
-		}
-		if cx, cy := origin.Cursor(); cx != before.cx || cy != before.cy {
-			t.Fatalf("tasks cursor = %d,%d, want %d,%d", cx, cy, before.cx, before.cy)
 		}
 		if g.Cursor != before.cursor {
 			t.Fatalf("cursor visibility = %v, want %v", g.Cursor, before.cursor)

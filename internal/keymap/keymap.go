@@ -162,6 +162,7 @@ var screens = []Screen{
 	}},
 	{Name: "global", Bindings: []Binding{
 		binding("help", "Show help / keybindings", "?", "alt+?"),
+		binding("command_palette", "Open command palette", ":"),
 		binding("quit", "Quit the application", "q", "ctrl+c"),
 	}},
 }

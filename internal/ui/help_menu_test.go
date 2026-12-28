@@ -6,6 +6,8 @@ import (
 
 	"github.com/awesome-gocui/gocui"
 	"github.com/gdamore/tcell/v2"
+
+	"github.com/MPCodeWriter21/Tigo/internal/keymap"
 )
 
 func helpBodyView(t *testing.T, g *gocui.Gui) *gocui.View {
@@ -339,6 +341,187 @@ func TestHelpMenuMouseHoverRowClickAndTabClick(t *testing.T) {
 	sendHelpClick(t, header, ts, 2, 1)
 	if _, err := g.View("help"); err != nil {
 		t.Fatal("header search click closed help popup")
+	}
+}
+
+func TestHelpMenuExecutesSelectedActionWithEnterAndDoubleClick(t *testing.T) {
+	t.Run("Enter runs selected view action", func(t *testing.T) {
+		g, ts, _, _ := setupHelpMouseSim(t, "details", true, true)
+		ts.SendKeySync(gocui.KeyArrowLeft) // Details -> Tasks tab
+		if helpPopupState.ActiveTab != "tasks" {
+			t.Fatalf("tab = %q, want tasks", helpPopupState.ActiveTab)
+		}
+		copied := ""
+		copyCalls := 0
+		clipboardWrite = func(text string) error {
+			copied = text
+			copyCalls++
+			return nil
+		}
+		ts.SendStringAsKeys("copy_task")
+		ts.WaitSync()
+		if len(helpFiltered) != 1 || helpFiltered[0].Screen != "tasks" || helpFiltered[0].Action != "copy_task" {
+			t.Fatalf("filtered entries = %+v, want tasks copy_task", helpFiltered)
+		}
+		if helpFiltered[0].Disabled {
+			t.Fatal("tasks copy_task should be available")
+		}
+		ts.SendKeySync(gocui.KeyEnter)
+		if helpPopupState.Active {
+			t.Fatal("Enter did not close help before running action")
+		}
+		if cur := g.CurrentView(); cur == nil || cur.Name() != "tasks" {
+			t.Fatalf("focus after running tasks action = %v, want tasks", cur)
+		}
+		if copyCalls != 1 || copied != "[OPEN] Alpha Task" {
+			t.Fatalf("clipboard after action calls=%d text=%q, want [OPEN] Alpha Task", copyCalls, copied)
+		}
+	})
+
+	t.Run("double click runs selected action", func(t *testing.T) {
+		g, ts, _, _ := setupHelpMouseSim(t, "details", true, true)
+		ts.SendKeySync(gocui.KeyArrowLeft) // Tasks tab
+		ts.SendStringAsKeys("Sort tasks")
+		ts.WaitSync()
+		var idx = -1
+		for i, entry := range helpFiltered {
+			if entry.Screen == "tasks" && entry.Action == "sort" {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			t.Fatalf("Sort tasks not found in %+v", helpFiltered)
+		}
+		helpPopupState.Selected = idx
+		if err := renderHelp(g); err != nil {
+			t.Fatal(err)
+		}
+		body := helpBodyView(t, g)
+		row := helpEntryStarts[idx] - helpPopupState.ScrollTop
+		if row < 0 || row >= helpBodyRows {
+			t.Fatalf("sort row %d not visible", row)
+		}
+		sendHelpClick(t, body, ts, 2, row)
+		if helpPopupState.Selected != idx {
+			t.Fatalf("single click selected = %d, want %d", helpPopupState.Selected, idx)
+		}
+		if !helpPopupState.Active {
+			t.Fatal("single click executed action")
+		}
+		sendHelpClick(t, helpBodyView(t, g), ts, 2, row)
+		if helpPopupState.Active {
+			t.Fatal("double click did not close help")
+		}
+		if cur := g.CurrentView(); cur == nil || cur.Name() != "sort" {
+			t.Fatalf("focus after double-click sort = %v, want sort", cur)
+		}
+		if _, err := g.View("sort"); err != nil {
+			t.Fatalf("sort view missing after command execution: %v", err)
+		}
+	})
+
+	t.Run("disabled dialog command is no-op", func(t *testing.T) {
+		g, ts, _, _ := setupHelpMouseSim(t, "tasks", true, true)
+		for range 4 {
+			ts.SendKeySync(gocui.KeyArrowRight)
+		}
+		if helpPopupState.ActiveTab != "delete" {
+			t.Fatalf("tab = %q, want delete", helpPopupState.ActiveTab)
+		}
+		ts.SendStringAsKeys("confirm_delete")
+		ts.WaitSync()
+		if len(helpFiltered) != 1 {
+			t.Fatalf("filtered entries = %+v, want one confirm_delete", helpFiltered)
+		}
+		if !helpFiltered[0].Disabled {
+			t.Fatal("confirm_delete should be disabled when deleteDialog is closed")
+		}
+		if !strings.Contains(helpBodyView(t, g).Buffer(), "(unavailable)") {
+			t.Fatalf("disabled entry not marked unavailable: %q", helpBodyView(t, g).Buffer())
+		}
+		ts.SendKeySync(gocui.KeyEnter)
+		if !helpPopupState.Active {
+			t.Fatal("Enter on disabled command closed help")
+		}
+		if cur := g.CurrentView(); cur == nil || cur.Name() != "help" {
+			t.Fatalf("disabled command changed focus to %v", cur)
+		}
+		if _, err := g.View("deleteDialog"); err == nil {
+			t.Fatal("disabled confirm_delete opened delete dialog or ran action")
+		}
+		if _, err := g.View("messageBox"); err == nil {
+			t.Fatal("disabled confirm_delete ran and triggered a message box")
+		}
+
+		// Availability flips when the dialog view is open.
+		g2, err := gocui.NewGui(gocui.OutputSimulator, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !helpEntryUnavailable(g2, "deleteDialog") {
+			t.Fatal("deleteDialog should be unavailable without view")
+		}
+		if _, err := g2.SetView("deleteDialog", 1, 1, 30, 4, 0); err != nil && err != gocui.ErrUnknownView {
+			t.Fatal(err)
+		}
+		if helpEntryUnavailable(g2, "deleteDialog") {
+			t.Fatal("deleteDialog should be available while dialog view exists")
+		}
+	})
+}
+
+func TestCommandPaletteListsAllAndExecutesAcrossViews(t *testing.T) {
+	g, ts, _, _ := setupHelpPopupSim(t, "details", true, promptCommandPalette)
+	if !helpPopupState.Active || helpPopupState.Mode != "palette" {
+		t.Fatalf("palette state active=%v mode=%q", helpPopupState.Active, helpPopupState.Mode)
+	}
+	if cur := g.CurrentView(); cur == nil || cur.Name() != "help" {
+		t.Fatalf("palette current view = %v, want help", cur)
+	}
+	header := helpHeaderView(t, g)
+	if !strings.Contains(header.Buffer(), "Command Palette") || !strings.Contains(header.Buffer(), "Search: type to filter") {
+		t.Fatalf("palette header = %q", header.Buffer())
+	}
+	if len(helpTabHits) != 0 {
+		t.Fatalf("palette should not render tabs: %+v", helpTabHits)
+	}
+	bodyBuf := helpBodyView(t, g).Buffer()
+	for _, want := range []string{"Create a new task", "Copy the selected detail to the clipboard", "Open settings", "Show help / keybindings"} {
+		if !strings.Contains(bodyBuf, want) {
+			t.Fatalf("palette missing command %q in %q", want, bodyBuf)
+		}
+	}
+
+	copied := ""
+	clipboardWrite = func(text string) error {
+		copied = text
+		return nil
+	}
+	ts.SendStringAsKeys("copy_task")
+	ts.WaitSync()
+	if len(helpFiltered) != 1 || helpFiltered[0].Screen != "tasks" || helpFiltered[0].Action != "copy_task" {
+		t.Fatalf("palette filtered entries = %+v, want tasks copy_task", helpFiltered)
+	}
+	ts.SendKeySync(gocui.KeyEnter)
+	if helpPopupState.Active {
+		t.Fatal("palette remained open after executing command")
+	}
+	if cur := g.CurrentView(); cur == nil || cur.Name() != "tasks" {
+		t.Fatalf("palette execution focus = %v, want tasks", cur)
+	}
+	if copied != "[OPEN] Alpha Task" {
+		t.Fatalf("palette action copied %q, want [OPEN] Alpha Task", copied)
+	}
+}
+
+func TestCommandPaletteGlobalBindingAndHandler(t *testing.T) {
+	got := keymap.Default().Keys("global", "command_palette")
+	if len(got) != 1 || got[0] != ":" {
+		t.Fatalf("global.command_palette keys = %v, want [:]", got)
+	}
+	if keyHandlers["global"]["command_palette"] == nil {
+		t.Fatal("global command_palette handler missing")
 	}
 }
 
