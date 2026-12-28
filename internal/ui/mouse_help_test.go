@@ -33,12 +33,14 @@ func setupHelpPopupSim(t *testing.T, originName string, mouse bool, opener func(
 	oldSearch, oldMenu := searchQuery, taskMenu
 	oldHelp := helpPopupState
 	oldClip := clipboardWrite
+	oldActiveTheme, oldThemeWarning := activeTheme, themeWarning
 	t.Cleanup(func() {
 		cfg, tigoRoot = oldCfg, oldRoot
 		tasks, allTasks, allTasksCount, selectedTask = oldTasks, oldAll, oldCount, oldSelected
 		searchQuery, taskMenu = oldSearch, oldMenu
 		helpPopupState = oldHelp
 		clipboardWrite = oldClip
+		activeTheme, themeWarning = oldActiveTheme, oldThemeWarning
 	})
 
 	root := t.TempDir()

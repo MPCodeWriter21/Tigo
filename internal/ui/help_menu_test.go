@@ -7,6 +7,7 @@ import (
 	"github.com/MPCodeWriter21/Tigo/internal/gocui"
 	"github.com/gdamore/tcell/v2"
 
+	"github.com/MPCodeWriter21/Tigo/internal/config"
 	"github.com/MPCodeWriter21/Tigo/internal/keymap"
 )
 
@@ -529,6 +530,80 @@ func TestCommandPaletteMinimalAndExecutesAcrossViews(t *testing.T) {
 	if cur := g.CurrentView(); cur == nil || cur.Name() != "taskDialogTitle" {
 		t.Fatalf("palette execution focus = %v, want taskDialogTitle", cur)
 	}
+}
+
+func TestCommandPaletteThemeAndConfigToggles(t *testing.T) {
+	t.Run("theme switch applies and saves", func(t *testing.T) {
+		g, ts, _, _ := setupHelpPopupSim(t, "details", true, promptCommandPalette)
+		bodyBuf := helpBodyView(t, g).Buffer()
+		for _, want := range []string{"Theme: default (current)", "Theme: dracula", "Disable mouse support", "Disable task watcher"} {
+			if !strings.Contains(bodyBuf, want) {
+				t.Fatalf("palette missing %q in %q", want, bodyBuf)
+			}
+		}
+		ts.SendStringAsKeys("dracula")
+		ts.WaitSync()
+		if len(helpFiltered) != 1 || helpFiltered[0].Action != "theme:dracula" {
+			t.Fatalf("filtered theme entries = %+v, want theme:dracula", helpFiltered)
+		}
+		ts.SendKeySync(gocui.KeyEnter)
+		if helpPopupState.Active {
+			t.Fatal("palette remained open after theme switch")
+		}
+		if cfg.Theme != "dracula" || activeTheme.Palette.Name != "dracula" {
+			t.Fatalf("theme switch cfg=%q active=%q, want dracula", cfg.Theme, activeTheme.Palette.Name)
+		}
+		loaded := config.DefaultConfig()
+		if err := config.LoadConfigFromPath(tigoRoot+"/config.yaml", loaded); err != nil {
+			t.Fatalf("saved config missing/invalid: %v", err)
+		}
+		if loaded.Theme != "dracula" {
+			t.Fatalf("saved theme = %q, want dracula", loaded.Theme)
+		}
+	})
+
+	t.Run("toggle mouse support", func(t *testing.T) {
+		g, ts, _, _ := setupHelpPopupSim(t, "details", true, promptCommandPalette)
+		ts.SendStringAsKeys("Disable mouse")
+		ts.WaitSync()
+		if len(helpFiltered) != 1 || helpFiltered[0].Action != "toggle_mouse" {
+			t.Fatalf("filtered mouse entries = %+v, want toggle_mouse", helpFiltered)
+		}
+		ts.SendKeySync(gocui.KeyEnter)
+		if cfg.UI.Mouse {
+			t.Fatal("mouse support was not disabled")
+		}
+		if g.Mouse {
+			t.Fatal("gui mouse flag was not disabled")
+		}
+		loaded := config.DefaultConfig()
+		if err := config.LoadConfigFromPath(tigoRoot+"/config.yaml", loaded); err != nil {
+			t.Fatalf("saved config missing/invalid: %v", err)
+		}
+		if loaded.UI.Mouse {
+			t.Fatal("saved ui.mouse = true, want false")
+		}
+	})
+
+	t.Run("toggle task watcher", func(t *testing.T) {
+		_, ts, _, _ := setupHelpPopupSim(t, "details", true, promptCommandPalette)
+		ts.SendStringAsKeys("Disable task watcher")
+		ts.WaitSync()
+		if len(helpFiltered) != 1 || helpFiltered[0].Action != "toggle_watcher" {
+			t.Fatalf("filtered watcher entries = %+v, want toggle_watcher", helpFiltered)
+		}
+		ts.SendKeySync(gocui.KeyEnter)
+		if cfg.UI.Watch {
+			t.Fatal("task watcher was not disabled")
+		}
+		loaded := config.DefaultConfig()
+		if err := config.LoadConfigFromPath(tigoRoot+"/config.yaml", loaded); err != nil {
+			t.Fatalf("saved config missing/invalid: %v", err)
+		}
+		if loaded.UI.Watch {
+			t.Fatal("saved ui.watch = true, want false")
+		}
+	})
 }
 
 func TestCommandPaletteGlobalBindingAndHandler(t *testing.T) {

@@ -293,8 +293,10 @@ Press `:` from a normal view to open a compact, keyboard-first command palette.
 - Curated commands include task creation/editing/toggling/deleting, undo
   delete (only when trash has an entry), sort, search, closed-task visibility,
   reload tasks, Settings, config editor/reload, git commit/branch switching
-  (only inside a git repo), help, and quit. Commands requiring a selected task
-  are hidden when no task is selected.
+  (only inside a git repo), help, quit, `Theme: <name>` switching for all
+  available themes (applies and saves), and toggles for mouse support and the
+  task watcher. Commands requiring a selected task are hidden when no task is
+  selected.
 - Type to filter by label, key hint, or action name; `Backspace`/`Delete`
   edit/clear, arrows and `PgUp`/`PgDn`/`Home`/`End` navigate, and `Esc` closes
   (`Esc` clears a filter first).

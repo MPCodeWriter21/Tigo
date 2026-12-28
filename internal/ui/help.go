@@ -2,12 +2,14 @@ package ui
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/MPCodeWriter21/Tigo/internal/config"
 	"github.com/MPCodeWriter21/Tigo/internal/gocui"
-
 	"github.com/MPCodeWriter21/Tigo/internal/keymap"
+	"github.com/MPCodeWriter21/Tigo/pkg/logs"
 )
 
 type helpPopupStateType struct {
@@ -293,6 +295,28 @@ func buildPaletteItems() []helpItem {
 			Description: def.Label,
 			Action:      def.Action,
 		})
+	}
+	currentTheme := cfg.Theme
+	for _, themeName := range settingsThemeOptionList(currentTheme) {
+		label := "Theme: " + themeName
+		if strings.EqualFold(themeName, currentTheme) {
+			label += " (current)"
+		}
+		items = append(items, helpItem{
+			Screen:      "palette",
+			Description: label,
+			Action:      "theme:" + themeName,
+		})
+	}
+	if cfg.UI.Mouse {
+		items = append(items, helpItem{Screen: "palette", Description: "Disable mouse support", Action: "toggle_mouse"})
+	} else {
+		items = append(items, helpItem{Screen: "palette", Description: "Enable mouse support", Action: "toggle_mouse"})
+	}
+	if cfg.UI.Watch {
+		items = append(items, helpItem{Screen: "palette", Description: "Disable task watcher", Action: "toggle_watcher"})
+	} else {
+		items = append(items, helpItem{Screen: "palette", Description: "Enable task watcher", Action: "toggle_watcher"})
 	}
 	return items
 }
@@ -1271,6 +1295,9 @@ func helpExecuteSelected(g *gocui.Gui) error {
 }
 
 func executeHelpAction(g *gocui.Gui, entry helpItem) error {
+	if entry.Screen == "palette" {
+		return executePaletteCommand(g, entry.Action)
+	}
 	handler := keyHandlers[entry.Screen][entry.Action]
 	if handler == nil {
 		return nil
@@ -1294,6 +1321,47 @@ func executeHelpAction(g *gocui.Gui, entry helpItem) error {
 		return err
 	}
 	return handler(g, targetView)
+}
+
+func applyPaletteConfig(g *gocui.Gui, next *config.TigoConfig, message string) error {
+	if err := applySettingsConfig(g, next); err != nil {
+		return err
+	}
+	if err := config.SaveLocalConfig(tigoRoot, next); err != nil {
+		logs.Append(logs.LevelError, "Failed to save settings: %v", err)
+		return promptMessageBox(g, "Settings Save Failed",
+			activeTheme.Error.Render("Failed to save local config:")+fmt.Sprintf("\n%v", err), "", false)
+	}
+	logs.Append(logs.LevelInfo, "%s", message)
+	return nil
+}
+
+func executePaletteCommand(g *gocui.Gui, action string) error {
+	if cfg == nil {
+		return nil
+	}
+	next := cfg.Clone()
+	switch {
+	case action == "toggle_mouse":
+		value := strconv.FormatBool(!cfg.UI.Mouse)
+		if err := config.SetSetting(next, "ui.mouse", value); err != nil {
+			return err
+		}
+		return applyPaletteConfig(g, next, "ui.mouse = "+value)
+	case action == "toggle_watcher":
+		value := strconv.FormatBool(!cfg.UI.Watch)
+		if err := config.SetSetting(next, "ui.watch", value); err != nil {
+			return err
+		}
+		return applyPaletteConfig(g, next, "ui.watch = "+value)
+	case strings.HasPrefix(action, "theme:"):
+		name := strings.TrimPrefix(action, "theme:")
+		if err := config.SetSetting(next, "theme", name); err != nil {
+			return err
+		}
+		return applyPaletteConfig(g, next, "theme = "+name)
+	}
+	return nil
 }
 
 func promptCommandPalette(g *gocui.Gui, v *gocui.View) error {
