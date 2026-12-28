@@ -17,6 +17,8 @@ func setupSettingsMouseFixture(t *testing.T) (*gocui.Gui, *gocui.View) {
 	oldState := settingsState
 	oldFooter, oldLine := settingsFooterChips, settingsFooterLine
 	oldThemeChoices, oldThemeSelected := settingsThemeChoices, settingsThemeSelected
+	oldThemePreviewing, oldThemeOriginal := settingsThemePreviewing, settingsThemeOriginal
+	oldActiveTheme, oldThemeWarning := activeTheme, themeWarning
 	oldSuspend, oldResume, oldOpen := settingsSuspend, settingsResume, settingsOpenInEditor
 	oldAll := allTasks
 	t.Cleanup(func() {
@@ -24,6 +26,8 @@ func setupSettingsMouseFixture(t *testing.T) (*gocui.Gui, *gocui.View) {
 		settingsState = oldState
 		settingsFooterChips, settingsFooterLine = oldFooter, oldLine
 		settingsThemeChoices, settingsThemeSelected = oldThemeChoices, oldThemeSelected
+		settingsThemePreviewing, settingsThemeOriginal = oldThemePreviewing, oldThemeOriginal
+		activeTheme, themeWarning = oldActiveTheme, oldThemeWarning
 		settingsSuspend, settingsResume, settingsOpenInEditor = oldSuspend, oldResume, oldOpen
 		allTasks = oldAll
 	})

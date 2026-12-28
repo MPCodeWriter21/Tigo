@@ -39,8 +39,10 @@ var settingsState = settingsStateType{Collapsed: map[string]bool{}}
 var settingsGroupOrder = []string{"General", "Appearance", "Input", "Keys"}
 
 var (
-	settingsThemeChoices  []string
-	settingsThemeSelected int
+	settingsThemeChoices    []string
+	settingsThemeSelected   int
+	settingsThemePreviewing bool
+	settingsThemeOriginal   theme.Styles
 )
 
 type settingsFooterItem struct {
@@ -189,6 +191,7 @@ func promptSettings(g *gocui.Gui, _ *gocui.View) error {
 	settingsFooterLine = -1
 	settingsThemeChoices = nil
 	settingsThemeSelected = 0
+	settingsThemePreviewing = false
 	rows := settingsVisibleRows()
 	settingsState.Selected = firstEditableRow(rows)
 	return renderSettings(g)
@@ -293,8 +296,11 @@ func renderSettings(g *gocui.Gui) error {
 
 	if settingsState.InputMode == "" {
 		g.Cursor = false
-		if _, err := g.SetCurrentView("settings"); err != nil {
-			return err
+		keepThemeSelect := g.CurrentView() != nil && g.CurrentView().Name() == "settingsTheme" && settingsThemeChoices != nil
+		if !keepThemeSelect {
+			if _, err := g.SetCurrentView("settings"); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -415,6 +421,8 @@ func openSettingsThemeSelect(g *gocui.Gui) error {
 	current := settingsState.Working.Theme
 	settingsThemeChoices = settingsThemeOptionList(current)
 	settingsThemeSelected = 0
+	settingsThemeOriginal = activeTheme
+	settingsThemePreviewing = true
 	for i, option := range settingsThemeChoices {
 		if strings.EqualFold(option, current) {
 			settingsThemeSelected = i
@@ -498,10 +506,40 @@ func renderSettingsThemeSelect(g *gocui.Gui) error {
 	return nil
 }
 
+func previewSettingsThemeSelection(g *gocui.Gui) error {
+	if !settingsThemePreviewing || settingsThemeSelected < 0 || settingsThemeSelected >= len(settingsThemeChoices) {
+		return renderSettingsThemeSelect(g)
+	}
+	option := settingsThemeChoices[settingsThemeSelected]
+	palette, _ := theme.Resolve(option)
+	activeTheme = theme.NewStyles(palette)
+	applyPaletteToGui(g)
+	if err := renderSettings(g); err != nil {
+		return err
+	}
+	if err := updateViews(g); err != nil {
+		return err
+	}
+	return renderSettingsThemeSelect(g)
+}
+
+func restoreSettingsThemePreview(g *gocui.Gui) {
+	if !settingsThemePreviewing {
+		return
+	}
+	activeTheme = settingsThemeOriginal
+	settingsThemePreviewing = false
+	if g != nil {
+		applyPaletteToGui(g)
+		_ = updateViews(g)
+	}
+}
+
 func settingsThemeMove(g *gocui.Gui, delta int) error {
 	if len(settingsThemeChoices) == 0 {
 		return nil
 	}
+	previous := settingsThemeSelected
 	settingsThemeSelected += delta
 	if settingsThemeSelected < 0 {
 		settingsThemeSelected = 0
@@ -509,7 +547,10 @@ func settingsThemeMove(g *gocui.Gui, delta int) error {
 	if settingsThemeSelected >= len(settingsThemeChoices) {
 		settingsThemeSelected = len(settingsThemeChoices) - 1
 	}
-	return renderSettingsThemeSelect(g)
+	if settingsThemeSelected == previous {
+		return nil
+	}
+	return previewSettingsThemeSelection(g)
 }
 
 func settingsThemeDown(g *gocui.Gui, _ *gocui.View) error { return settingsThemeMove(g, 1) }
@@ -532,8 +573,12 @@ func settingsThemeChoose(g *gocui.Gui, _ *gocui.View) error {
 	if err := closeSettingsThemeSelect(g); err != nil {
 		return err
 	}
+	settingsThemePreviewing = false
 	settingsState.Working.Theme = choice
 	if err := applySettingsConfig(g, settingsState.Working); err != nil {
+		activeTheme = settingsThemeOriginal
+		applyPaletteToGui(g)
+		_ = updateViews(g)
 		settingsSetMessage(err.Error(), true)
 		return renderSettings(g)
 	}
@@ -542,6 +587,7 @@ func settingsThemeChoose(g *gocui.Gui, _ *gocui.View) error {
 }
 
 func settingsThemeCancel(g *gocui.Gui, _ *gocui.View) error {
+	restoreSettingsThemePreview(g)
 	if err := closeSettingsThemeSelect(g); err != nil {
 		return err
 	}
@@ -708,6 +754,7 @@ func settingsClose(g *gocui.Gui, _ *gocui.View) error {
 	settingsFooterLine = -1
 	settingsThemeChoices = nil
 	settingsThemeSelected = 0
+	settingsThemePreviewing = false
 	g.Cursor = false
 	if err := g.DeleteView("settingsTheme"); err != nil && err != gocui.ErrUnknownView {
 		return err
@@ -793,7 +840,7 @@ func mouseSettingsThemeMotion(g *gocui.Gui, v *gocui.View) error {
 		return nil
 	}
 	settingsThemeSelected = row
-	return renderSettingsThemeSelect(g)
+	return previewSettingsThemeSelection(g)
 }
 
 func initSettingsBindings(g *gocui.Gui) error {

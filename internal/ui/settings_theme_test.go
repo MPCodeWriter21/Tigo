@@ -82,12 +82,19 @@ func TestSettingsThemeSelectorShowsOptionsAndApplies(t *testing.T) {
 		if err := settingsThemeDown(g, v); err != nil {
 			t.Fatal(err)
 		}
+		if settingsState.Working.Theme != "default" || cfg.Theme != "default" {
+			t.Fatalf("preview changed committed theme working=%q cfg=%q", settingsState.Working.Theme, cfg.Theme)
+		}
+	}
+	if activeTheme.Palette.Name != "dracula" {
+		t.Fatalf("preview palette = %q, want dracula", activeTheme.Palette.Name)
 	}
 	if err := settingsThemeChoose(g, v); err != nil {
 		t.Fatal(err)
 	}
-	if settingsState.Working.Theme != "dracula" || cfg.Theme != "dracula" {
-		t.Fatalf("chosen theme working=%q cfg=%q, want dracula", settingsState.Working.Theme, cfg.Theme)
+	if settingsState.Working.Theme != "dracula" || cfg.Theme != "dracula" || activeTheme.Palette.Name != "dracula" {
+		t.Fatalf("chosen theme working=%q cfg=%q active=%q, want dracula",
+			settingsState.Working.Theme, cfg.Theme, activeTheme.Palette.Name)
 	}
 	if settingsState.IsError || settingsState.Message != "theme = dracula" {
 		t.Fatalf("theme message = %q error=%v", settingsState.Message, settingsState.IsError)
@@ -142,25 +149,41 @@ func TestSettingsThemeSelectorMouseWheelCancelAndDisabled(t *testing.T) {
 
 	t.Run("wheel moves selection and cancel keeps value", func(t *testing.T) {
 		g, _ := setupSettingsMouseFixture(t)
+		originalPalette := activeTheme.Palette.Name
 		openThemeSelectForTest(t, g)
 		v, _ := g.View("settingsTheme")
-		if err := handleMouseWheel(g, v, 1); err != nil {
-			t.Fatal(err)
+		draculaIdx := -1
+		for i, opt := range settingsThemeChoices {
+			if opt == "dracula" {
+				draculaIdx = i
+				break
+			}
 		}
-		if settingsThemeSelected != 1 {
-			t.Fatalf("wheel selected = %d, want 1", settingsThemeSelected)
+		for settingsThemeSelected < draculaIdx {
+			if err := handleMouseWheel(g, v, 1); err != nil {
+				t.Fatal(err)
+			}
 		}
-		if settingsState.Working.Theme != "default" {
-			t.Fatalf("wheel applied theme early: %q", settingsState.Working.Theme)
+		if settingsThemeSelected != draculaIdx {
+			t.Fatalf("wheel selected = %d, want %d", settingsThemeSelected, draculaIdx)
 		}
-		if line, _ := v.Line(1); !strings.Contains(line, "> ") {
-			t.Fatalf("wheel selection row = %q, want selected marker", line)
+		if settingsState.Working.Theme != "default" || cfg.Theme != "default" {
+			t.Fatalf("wheel committed theme early: working=%q cfg=%q", settingsState.Working.Theme, cfg.Theme)
+		}
+		if activeTheme.Palette.Name != "dracula" {
+			t.Fatalf("wheel preview palette = %q, want dracula", activeTheme.Palette.Name)
+		}
+		if line, _ := v.Line(draculaIdx); !strings.Contains(line, "> dracula") {
+			t.Fatalf("wheel selection row = %q, want selected dracula", line)
 		}
 		if err := settingsThemeCancel(g, v); err != nil {
 			t.Fatal(err)
 		}
-		if settingsState.Working.Theme != "default" {
-			t.Fatalf("cancel changed theme to %q", settingsState.Working.Theme)
+		if settingsState.Working.Theme != "default" || cfg.Theme != "default" {
+			t.Fatalf("cancel changed theme: working=%q cfg=%q", settingsState.Working.Theme, cfg.Theme)
+		}
+		if activeTheme.Palette.Name != originalPalette {
+			t.Fatalf("cancel preview palette = %q, want restored %q", activeTheme.Palette.Name, originalPalette)
 		}
 		if _, err := g.View("settingsTheme"); err == nil {
 			t.Fatal("cancel left settingsTheme view")

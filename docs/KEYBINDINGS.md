@@ -178,8 +178,9 @@ keyboard editor.
   an unrelated row.
 - Activating the Theme row opens a selectable list of available themes
   (`default`, built-in palettes, and loaded custom themes) instead of a text
-  input. Use Up/Down or `j`/`k` (or hover/wheel) to move, Enter or click to
-  apply, and Esc to cancel.
+  input. Highlighting an option previews that theme live across the UI without
+  committing it. Use Up/Down or `j`/`k` (or hover/wheel) to move, Enter or click
+  to apply, and Esc to cancel and restore the previous theme.
 - With mouse support enabled, the footer shows clickable controls:
   `[Save] [Revert] [Defaults] [Open Editor] [Close]`. They invoke the same
   handlers, validation, and error messages as `Ctrl+S`, `Ctrl+R`, `Ctrl+D`,
