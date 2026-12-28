@@ -110,6 +110,8 @@ func main() {
 		fmt.Println("theme: default           # Built-in or custom theme name")
 		fmt.Println("ui:")
 		fmt.Println("  mouse: true            # Enable terminal mouse support")
+		fmt.Println("  watch: true            # Auto-refresh the task list when task files change")
+		fmt.Println("  watch_interval: 1000   # Task file watcher polling interval in milliseconds")
 		fmt.Println("  theme_dir: \"\"           # Directory of custom palette TOML files (empty uses the user themes directory)")
 		os.Exit(0)
 	}

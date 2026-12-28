@@ -53,6 +53,18 @@
           "default": true,
           "description": "Enable terminal mouse support"
         },
+        "watch": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically refresh the task list when task files change"
+        },
+        "watch_interval": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600000,
+          "default": 1000,
+          "description": "Task file watcher polling interval in milliseconds"
+        },
         "theme_dir": {
           "type": "string",
           "default": "",

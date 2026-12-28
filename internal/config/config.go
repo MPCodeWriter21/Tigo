@@ -14,8 +14,10 @@ import (
 
 // UIConfig contains display and input settings for the TUI.
 type UIConfig struct {
-	Mouse    bool   `yaml:"mouse"`               // true enables mouse support (default true)
-	ThemeDir string `yaml:"theme_dir,omitempty"` // directory of custom palette TOML files; empty uses the user config themes directory
+	Mouse         bool   `yaml:"mouse"`                    // true enables mouse support (default true)
+	Watch         bool   `yaml:"watch"`                    // true enables automatic task file watching (default true)
+	WatchInterval int    `yaml:"watch_interval,omitempty"` // polling interval in milliseconds (default 1000)
+	ThemeDir      string `yaml:"theme_dir,omitempty"`      // directory of custom palette TOML files; empty uses the user config themes directory
 }
 
 type TigoConfig struct {
@@ -41,7 +43,9 @@ func DefaultConfig() *TigoConfig {
 		TagSortOrder:    "none",
 		Theme:           "default",
 		UI: UIConfig{
-			Mouse: true,
+			Mouse:         true,
+			Watch:         true,
+			WatchInterval: 1000,
 		},
 	}
 }
@@ -81,6 +85,9 @@ func (cfg *TigoConfig) Validate() error {
 	}
 	if cfg.Theme == "" {
 		return errors.New("theme must not be empty")
+	}
+	if cfg.UI.WatchInterval < 10 || cfg.UI.WatchInterval > 3600000 {
+		return errors.New("ui.watch_interval must be between 10 and 3600000 milliseconds")
 	}
 	if _, err := keymap.Build(cfg.Keys); err != nil {
 		return err

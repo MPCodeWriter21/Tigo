@@ -452,6 +452,7 @@ func reloadConfig(g *gocui.Gui, _ *gocui.View) error {
 	applyThemeConfig(cfg, true)
 	applyPaletteToGui(g)
 	g.Mouse = cfg.UI.Mouse
+	updateActiveTaskWatcher()
 	logs.Append(logs.LevelInfo, "Config reloaded.")
 	return reloadTasks(g, nil)
 }

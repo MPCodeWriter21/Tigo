@@ -107,6 +107,8 @@ func Run(root string, conf *config.TigoConfig) error {
 	if err := loadTasks(); err != nil {
 		return err
 	}
+	startActiveTaskWatcher(g, tigoRoot)
+	defer stopActiveTaskWatcher()
 	if len(taskHistory.entries) == 0 && len(tasks) > 0 {
 		recordHistory(tasks[selectedTask].ID)
 	}

@@ -41,6 +41,8 @@ var settingSpecs = []SettingSpec{
 	{Key: "theme", Label: "Theme", Group: "Appearance", Kind: SettingString, Help: "Built-in or custom theme name"},
 	{Key: "ui.theme_dir", Label: "Theme Directory", Group: "Appearance", Kind: SettingString, Help: "Directory of custom palette TOML files (empty uses the user themes directory)"},
 	{Key: "ui.mouse", Label: "Mouse Support", Group: "Input", Kind: SettingBool},
+	{Key: "ui.watch", Label: "Watch Task Files", Group: "Input", Kind: SettingBool, Help: "Automatically refresh the task list when task files change"},
+	{Key: "ui.watch_interval", Label: "Watch Interval (ms)", Group: "Input", Kind: SettingInt, Help: "Polling interval in milliseconds for task file changes"},
 }
 
 // SettingSpecs returns the supported editable settings in display order.
@@ -84,6 +86,10 @@ func GetSetting(cfg *TigoConfig, key string) (string, error) {
 		return cfg.UI.ThemeDir, nil
 	case "ui.mouse":
 		return strconv.FormatBool(cfg.UI.Mouse), nil
+	case "ui.watch":
+		return strconv.FormatBool(cfg.UI.Watch), nil
+	case "ui.watch_interval":
+		return strconv.Itoa(cfg.UI.WatchInterval), nil
 	default:
 		return "", fmt.Errorf("unknown setting %q", key)
 	}
@@ -107,7 +113,12 @@ func SetSetting(cfg *TigoConfig, key, value string) error {
 		if n < 0 {
 			return fmt.Errorf("%s must be a non-negative integer", spec.Key)
 		}
-		next.DefaultPriority = n
+		switch spec.Key {
+		case "default_priority":
+			next.DefaultPriority = n
+		case "ui.watch_interval":
+			next.UI.WatchInterval = n
+		}
 	case SettingBool:
 		switch strings.ToLower(val) {
 		case "true", "yes", "1", "on":
@@ -125,6 +136,8 @@ func SetSetting(cfg *TigoConfig, key, value string) error {
 			next.DueColorEnabled = b
 		case "ui.mouse":
 			next.UI.Mouse = b
+		case "ui.watch":
+			next.UI.Watch = b
 		}
 	case SettingEnum:
 		valid := false

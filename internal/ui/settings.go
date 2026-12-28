@@ -300,6 +300,7 @@ func applySettingsConfig(g *gocui.Gui, conf *config.TigoConfig) error {
 	applyThemeConfig(cfg, true)
 	applyPaletteToGui(g)
 	g.Mouse = cfg.UI.Mouse
+	updateActiveTaskWatcher()
 	if err := applyTaskFilters(); err != nil {
 		return err
 	}

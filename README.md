@@ -200,6 +200,8 @@ tag_sort_order: none     # Sort tags: none, alphabetical, reverse-alphabetical, 
 theme: default           # Built-in or custom theme name
 ui:
   mouse: true            # Enable terminal mouse support
+  watch: true            # Auto-refresh the task list when task files change
+  watch_interval: 1000   # Task file watcher polling interval in milliseconds (10-3600000)
   theme_dir: ""          # Custom theme TOML directory; empty uses the user config themes directory
 ```
 
