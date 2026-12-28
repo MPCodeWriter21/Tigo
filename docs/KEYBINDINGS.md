@@ -282,21 +282,26 @@ scrollable body, and pinned footer.
 
 ### Command palette (`:`)
 
-Press `:` from a normal view to open the command palette. It uses the same
-searchable list layout as help, but lists all keymap commands across every view
-without tabs and starts ready for filtering by typing.
+Press `:` from a normal view to open a compact, keyboard-first command palette.
 
-- Type to filter all commands by key, description, action, or section; use
-  `Backspace`/`Delete` to edit/clear, arrows and `PgUp`/`PgDn`/`Home`/`End` to
-  navigate, and `Esc` to close (`Esc` clears a filter first).
-- `Enter` or double-click runs the selected command. View-specific commands
-  focus `Tasks`, `Details`, or `Logs` before running; global commands run in the
-  originating view. Dialog-only commands are disabled unless their dialog is
-  open.
-- The global command-palette key is configurable as `keys.global.command_palette`
-  (default `:`). Mouse scrolling, hover highlighting, row click/double-click,
-  close control, outside-click dismissal, and `ui.mouse: false` behavior match
-  the help browser.
+- Single query line (`: type to filter commands`) followed by a flat, compact
+  list of high-level commands with their key hints. No tabs, sections, help
+  footer, close button, or low-level navigation/focus/scroll/confirmation
+  commands.
+- Curated commands include task creation/editing/toggling/deleting, undo
+  delete (only when trash has an entry), sort, search, closed-task visibility,
+  reload tasks, Settings, config editor/reload, git commit/branch switching
+  (only inside a git repo), help, and quit. Commands requiring a selected task
+  are hidden when no task is selected.
+- Type to filter by label, key hint, or action name; `Backspace`/`Delete`
+  edit/clear, arrows and `PgUp`/`PgDn`/`Home`/`End` navigate, and `Esc` closes
+  (`Esc` clears a filter first).
+- `Enter` or double-click runs the selected command and closes the palette;
+  task commands focus the Tasks view and run there, global commands run in the
+  originating view. Disabled/unavailable commands are not listed.
+- Mouse wheel scrolls, hover highlights, single click selects, double-click
+  runs, and clicks outside dismiss. `ui.mouse: false` leaves it keyboard-only.
+- The global key is configurable as `keys.global.command_palette` (default `:`).
 
 ### Keyboard equivalence
 
@@ -317,7 +322,7 @@ without tabs and starts ready for filtering by typing.
 | Click help Close control / outside | `Esc` |
 | Click help tab / hover or click help row | `Tab`/`Shift+Tab`, `Left`/`Right`; arrows/page keys; type to filter |
 | Click help row once / double-click | Enter runs selected command |
-| Type to filter command palette | `:` opens palette; same list/search/execution controls as help |
+| Type to filter command palette | `:` opens minimal palette; Enter/double-click runs selected command |
 | Wheel over list/editor/dialog | `j`/`k`, arrows, or scrolling keys for that view |
 | Click autocomplete item / hover | `Enter`/`Tab` accept; Up/Down select |
 

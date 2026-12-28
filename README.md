@@ -102,7 +102,7 @@ automatically when task files change when `ui.watch` is enabled (default), with
 
 - `q` / `Ctrl+C`: Quit Tigo
 - `?`: Show the searchable help browser (tabs, live filtering, paging, execute commands, mouse/wheel support)
-- `:`: Open the command palette (search and run any keybind; dialog commands require their dialog open)
+- `:`: Open the minimal command palette (flat list of common actions, search/run with Enter or double-click)
 - `n`: Create a new task
 - `e`: Edit the selected task
 - `d`: Delete the selected task

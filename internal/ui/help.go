@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/awesome-gocui/gocui"
+
+	"github.com/MPCodeWriter21/Tigo/internal/keymap"
 )
 
 type helpPopupStateType struct {
@@ -217,19 +219,82 @@ func helpGroupsForTab(tabID string) []helpScreenGroup {
 	return groups
 }
 
-func helpGroupsForPalette() []helpScreenGroup {
-	groups := make([]helpScreenGroup, 0, len(helpTabs)+3)
-	seen := map[string]bool{}
-	for _, tab := range helpTabs {
-		for _, screen := range tab.Screens {
-			if seen[screen] {
-				continue
-			}
-			seen[screen] = true
-			groups = append(groups, helpScreenGroup{screen: screen, title: helpScreenTitle(screen)})
-		}
+type paletteCommandDef struct {
+	Screen        string
+	Action        string
+	Label         string
+	RequiresTask  bool
+	RequiresGit   bool
+	RequiresTrash bool
+}
+
+var paletteCommands = []paletteCommandDef{
+	{Screen: "tasks", Action: "new_task", Label: "New task"},
+	{Screen: "tasks", Action: "edit_task", Label: "Edit selected task", RequiresTask: true},
+	{Screen: "tasks", Action: "toggle_status", Label: "Toggle task status", RequiresTask: true},
+	{Screen: "tasks", Action: "delete_task", Label: "Delete selected task", RequiresTask: true},
+	{Screen: "tasks", Action: "undo_delete", Label: "Undo delete", RequiresTrash: true},
+	{Screen: "tasks", Action: "sort", Label: "Sort tasks"},
+	{Screen: "tasks", Action: "search", Label: "Search tasks"},
+	{Screen: "tasks", Action: "toggle_show_closed", Label: "Toggle closed tasks"},
+	{Screen: "tasks", Action: "reload_tasks", Label: "Reload tasks"},
+	{Screen: "tasks", Action: "settings", Label: "Open settings"},
+	{Screen: "tasks", Action: "open_config", Label: "Open config file"},
+	{Screen: "tasks", Action: "reload_config", Label: "Reload config"},
+	{Screen: "tasks", Action: "commit", Label: "Commit changes", RequiresGit: true},
+	{Screen: "tasks", Action: "switch_branch", Label: "Switch branch", RequiresGit: true},
+	{Screen: "global", Action: "help", Label: "Show help"},
+	{Screen: "global", Action: "quit", Label: "Quit Tigo"},
+}
+
+func paletteCommandAvailable(def paletteCommandDef) bool {
+	if def.RequiresTask && (len(tasks) == 0 || selectedTask < 0 || selectedTask >= len(tasks)) {
+		return false
 	}
-	return groups
+	if def.RequiresGit && !gitRepo {
+		return false
+	}
+	if def.RequiresTrash && !hasTrash() {
+		return false
+	}
+	return true
+}
+
+func buildPaletteItems() []helpItem {
+	items := make([]helpItem, 0, len(paletteCommands))
+	for _, def := range paletteCommands {
+		if !paletteCommandAvailable(def) {
+			continue
+		}
+		var binding keymap.Binding
+		found := false
+		for _, b := range activeKeymap.Bindings(def.Screen) {
+			if b.Action == def.Action {
+				binding = b
+				found = true
+				break
+			}
+		}
+		if !found || len(binding.Defaults) == 0 {
+			continue
+		}
+		plainKeys := make([]string, 0, len(binding.Defaults))
+		styledKeys := make([]string, 0, len(binding.Defaults))
+		for _, key := range binding.Defaults {
+			display := displayKeyName(key)
+			plainKeys = append(plainKeys, display)
+			styledKeys = append(styledKeys, activeTheme.HelpKey.Render(display))
+		}
+		items = append(items, helpItem{
+			Screen:      def.Screen,
+			Section:     "",
+			KeysPlain:   strings.Join(plainKeys, ", "),
+			KeysStyled:  strings.Join(styledKeys, ", "),
+			Description: def.Label,
+			Action:      def.Action,
+		})
+	}
+	return items
 }
 
 func buildHelpEntries(popupG *gocui.Gui, groups []helpScreenGroup) []helpItem {
@@ -604,6 +669,85 @@ func buildHelpFooterLine(width, selected, total int) string {
 	return leftStyled
 }
 
+func buildPaletteVisualRows(entries []helpItem, width int) ([]helpVisualRow, []int) {
+	if width < 8 {
+		width = 8
+	}
+	rows := make([]helpVisualRow, 0, len(entries)+1)
+	starts := make([]int, len(entries))
+	if len(entries) == 0 {
+		msg := "No matching commands"
+		if strings.TrimSpace(helpPopupState.Query) != "" {
+			msg += fmt.Sprintf(" for %q", strings.TrimSpace(helpPopupState.Query))
+		}
+		rows = append(rows, helpVisualRow{Kind: helpRowMessage, Entry: -1, Text: activeTheme.Muted.Render(msg), Plain: msg})
+		return rows, starts
+	}
+	maxKeys := 0
+	for _, entry := range entries {
+		if displayWidth(entry.KeysPlain) <= width/2 {
+			maxKeys = max(maxKeys, displayWidth(entry.KeysPlain))
+		}
+	}
+	for i, entry := range entries {
+		starts[i] = len(rows)
+		prefixPlain, prefixStyled, selected, hovered := helpEntryPrefix(i)
+		label := entry.Description
+		keyWidth := displayWidth(entry.KeysPlain)
+		showKeys := keyWidth > 0 && keyWidth <= width/2 && displayWidth(label)+2+maxKeys+3 <= width
+		labelWidth := width - 2
+		if showKeys {
+			labelWidth = width - 2 - maxKeys - 2
+		}
+		if labelWidth < 1 {
+			labelWidth = 1
+		}
+		if displayWidth(label) > labelWidth {
+			chunks := splitRunesByDisplayWidth(label, labelWidth)
+			label = chunks[0]
+			if len(chunks) > 1 && displayWidth(label) > 1 {
+				labelRunes := []rune(label)
+				label = string(labelRunes[:len(labelRunes)-1]) + "…"
+			}
+		}
+		var plain, styled string
+		if showKeys {
+			pad := max(1, width-2-displayWidth(label)-keyWidth)
+			plain = prefixPlain + label + strings.Repeat(" ", pad) + entry.KeysPlain
+			if selected || hovered {
+				style := activeTheme.Selected
+				if hovered {
+					style = activeTheme.SelectedAccent
+				}
+				styled = style.Render(plain)
+			} else {
+				styled = prefixStyled + activeTheme.Body.Render(label) +
+					strings.Repeat(" ", pad) + activeTheme.HelpKey.Render(entry.KeysPlain)
+			}
+		} else {
+			plain = prefixPlain + label
+			if selected || hovered {
+				style := activeTheme.Selected
+				if hovered {
+					style = activeTheme.SelectedAccent
+				}
+				styled = style.Render(plain)
+			} else {
+				styled = prefixStyled + activeTheme.Body.Render(label)
+			}
+		}
+		rows = append(rows, helpVisualRow{Kind: helpRowEntry, Entry: i, Text: styled, Plain: plain})
+	}
+	return rows, starts
+}
+
+func buildPaletteQueryLine() string {
+	if helpPopupState.Query == "" {
+		return activeTheme.HelpKey.Render(": ") + activeTheme.Muted.Render("type to filter commands")
+	}
+	return activeTheme.HelpKey.Render(": ") + activeTheme.Body.Render(helpPopupState.Query)
+}
+
 func helpEntryRowForVisual(row int) int {
 	if row < 0 || row >= len(helpVisualRows) {
 		return -1
@@ -620,10 +764,7 @@ func renderHelp(g *gocui.Gui) error {
 	if err != nil {
 		return err
 	}
-	footer, err := g.View("helpFooter")
-	if err != nil {
-		return err
-	}
+	footer, _ := g.View("helpFooter")
 	width, bodyRows := body.Size()
 	if width < 1 {
 		width = 1
@@ -634,9 +775,13 @@ func renderHelp(g *gocui.Gui) error {
 	helpInnerWidth = width
 	helpBodyRows = bodyRows
 
-	allEntries := buildHelpEntries(g, helpGroupsForTab(helpPopupState.ActiveTab))
+	var allEntries []helpItem
+	var rows []helpVisualRow
+	var starts []int
 	if helpPopupState.Mode == "palette" {
-		allEntries = buildHelpEntries(g, helpGroupsForPalette())
+		allEntries = buildPaletteItems()
+	} else {
+		allEntries = buildHelpEntries(g, helpGroupsForTab(helpPopupState.ActiveTab))
 	}
 	entries := filterHelpEntries(allEntries, helpPopupState.Query)
 	helpFiltered = entries
@@ -655,7 +800,11 @@ func renderHelp(g *gocui.Gui) error {
 			helpPopupState.HoverEntry = -1
 		}
 	}
-	rows, starts := buildHelpVisualRows(entries, width)
+	if helpPopupState.Mode == "palette" {
+		rows, starts = buildPaletteVisualRows(entries, width)
+	} else {
+		rows, starts = buildHelpVisualRows(entries, width)
+	}
 	helpVisualRows = rows
 	helpEntryStarts = starts
 
@@ -685,29 +834,118 @@ func renderHelp(g *gocui.Gui) error {
 
 	header.Clear()
 	if helpPopupState.Mode == "palette" {
-		headerLabel := "Command Palette"
-		if helpPopupState.Query == "" {
-			headerLabel += "  (all commands; dialog commands become available when their dialog is open)"
-		}
-		writelnThemed(header, activeTheme.Title.Render(headerLabel))
+		writelnThemed(header, buildPaletteQueryLine())
 		helpTabHits = nil
 	} else {
 		tabStyled, hits := buildHelpTabLine(width)
 		helpTabHits = hits
 		writelnThemed(header, tabStyled)
+		writelnThemed(header, buildHelpSearchLine(len(entries)))
 	}
-	writelnThemed(header, buildHelpSearchLine(len(entries)))
 	_ = header.SetOrigin(0, 0)
 	_ = header.SetCursor(0, 0)
 
-	footer.Clear()
-	writeThemed(footer, buildHelpFooterLine(width, helpPopupState.Selected, len(entries)))
-	_ = footer.SetOrigin(0, 0)
-	_ = footer.SetCursor(0, 0)
+	if helpPopupState.Mode == "palette" {
+		helpHasCloseChip = false
+		helpCloseHit = hitSpan{}
+	} else if footer != nil {
+		footer.Clear()
+		writeThemed(footer, buildHelpFooterLine(width, helpPopupState.Selected, len(entries)))
+		_ = footer.SetOrigin(0, 0)
+		_ = footer.SetCursor(0, 0)
+	}
 	return nil
 }
 
+func layoutPalettePopup(g *gocui.Gui) error {
+	maxX, maxY := g.Size()
+	available := 0
+	for _, def := range paletteCommands {
+		if paletteCommandAvailable(def) {
+			available++
+		}
+	}
+	bodyRows := min(max(1, available), 9)
+	if maxY > 6 {
+		bodyRows = min(bodyRows, max(1, maxY-4))
+	}
+	width := maxX * 6 / 10
+	if width > 64 {
+		width = 64
+	}
+	if width > maxX-4 {
+		width = maxX - 4
+	}
+	if width < 24 {
+		width = maxX
+	}
+	if width < 10 {
+		width = 10
+	}
+	height := bodyRows + 2
+	if height > maxY-2 {
+		height = maxY - 2
+	}
+	if height < 4 {
+		height = maxY
+	}
+	if height < 4 {
+		height = 4
+	}
+	x0 := (maxX - width) / 2
+	if x0 < 0 {
+		x0 = 0
+	}
+	y0 := (maxY - height) / 2
+	if y0 < 0 {
+		y0 = 0
+	}
+	x1 := x0 + width
+	y1 := y0 + height
+	if x1 > maxX {
+		x1 = maxX
+	}
+	if y1 > maxY {
+		y1 = maxY
+	}
+	frame, err := g.SetView("helpFrame", x0, y0, x1, y1, 0)
+	if err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	applyPaletteToView(frame)
+	frame.Title = " Command Palette "
+	frame.Frame = true
+	frame.Wrap = false
+	frame.Editable = false
+	frame.Highlight = false
+	headerView, err := g.SetView("helpHeader", x0, y0, x1, y0+2, 0)
+	if err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	applyPaletteToView(headerView)
+	headerView.Frame = false
+	headerView.Wrap = false
+	headerView.Editable = false
+	headerView.Highlight = false
+	body, err := g.SetView("help", x0, y0+1, x1, y1, 0)
+	if err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	applyPaletteToView(body)
+	body.Frame = false
+	body.Wrap = false
+	body.Highlight = false
+	body.Editable = true
+	body.Editor = gocui.EditorFunc(helpEditor)
+	body.Title = ""
+	_ = g.DeleteView("helpFooter")
+	return renderHelp(g)
+}
+
 func layoutHelpPopup(g *gocui.Gui) error {
+	if helpPopupState.Mode == "palette" {
+		return layoutPalettePopup(g)
+	}
 	maxX, maxY := g.Size()
 	width := maxX * 9 / 10
 	if width > maxX-2 {

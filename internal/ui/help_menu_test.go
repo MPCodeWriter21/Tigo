@@ -471,7 +471,7 @@ func TestHelpMenuExecutesSelectedActionWithEnterAndDoubleClick(t *testing.T) {
 	})
 }
 
-func TestCommandPaletteListsAllAndExecutesAcrossViews(t *testing.T) {
+func TestCommandPaletteMinimalAndExecutesAcrossViews(t *testing.T) {
 	g, ts, _, _ := setupHelpPopupSim(t, "details", true, promptCommandPalette)
 	if !helpPopupState.Active || helpPopupState.Mode != "palette" {
 		t.Fatalf("palette state active=%v mode=%q", helpPopupState.Active, helpPopupState.Mode)
@@ -480,38 +480,54 @@ func TestCommandPaletteListsAllAndExecutesAcrossViews(t *testing.T) {
 		t.Fatalf("palette current view = %v, want help", cur)
 	}
 	header := helpHeaderView(t, g)
-	if !strings.Contains(header.Buffer(), "Command Palette") || !strings.Contains(header.Buffer(), "Search: type to filter") {
-		t.Fatalf("palette header = %q", header.Buffer())
+	if !strings.Contains(header.Buffer(), ": ") || !strings.Contains(header.Buffer(), "type to filter commands") {
+		t.Fatalf("palette query line = %q", header.Buffer())
+	}
+	if strings.Contains(header.Buffer(), "Command Palette") || strings.Contains(header.Buffer(), "Search:") {
+		t.Fatalf("palette header is not minimal: %q", header.Buffer())
 	}
 	if len(helpTabHits) != 0 {
 		t.Fatalf("palette should not render tabs: %+v", helpTabHits)
 	}
+	if _, err := g.View("helpFooter"); err == nil {
+		t.Fatal("palette should not render the help footer chrome")
+	}
+	frame, err := g.View("helpFrame")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fx0, fy0, fx1, fy1 := frame.Dimensions()
+	maxX, _ := g.Size()
+	if fx1-fx0 > maxX*8/10 || fy1-fy0 > 14 {
+		t.Fatalf("palette frame too large/minimal-less: %dx%d", fx1-fx0, fy1-fy0)
+	}
 	bodyBuf := helpBodyView(t, g).Buffer()
-	for _, want := range []string{"Create a new task", "Copy the selected detail to the clipboard", "Open settings", "Show help / keybindings"} {
+	for _, want := range []string{"New task", "Edit selected task", "Open settings", "Show help", "Quit Tigo"} {
 		if !strings.Contains(bodyBuf, want) {
 			t.Fatalf("palette missing command %q in %q", want, bodyBuf)
 		}
 	}
-
-	copied := ""
-	clipboardWrite = func(text string) error {
-		copied = text
-		return nil
+	for _, unwanted := range []string{
+		"Move down", "Move up", "Scroll down", "Scroll up",
+		"Copy the selected detail to the clipboard", "Show blame summary",
+		"Focus the details view", "confirm_delete", "submit_commit",
+	} {
+		if strings.Contains(bodyBuf, unwanted) {
+			t.Fatalf("palette contains non-palette/low-level command %q in %q", unwanted, bodyBuf)
+		}
 	}
-	ts.SendStringAsKeys("copy_task")
+
+	ts.SendStringAsKeys("new task")
 	ts.WaitSync()
-	if len(helpFiltered) != 1 || helpFiltered[0].Screen != "tasks" || helpFiltered[0].Action != "copy_task" {
-		t.Fatalf("palette filtered entries = %+v, want tasks copy_task", helpFiltered)
+	if len(helpFiltered) != 1 || helpFiltered[0].Screen != "tasks" || helpFiltered[0].Action != "new_task" {
+		t.Fatalf("palette filtered entries = %+v, want tasks new_task", helpFiltered)
 	}
 	ts.SendKeySync(gocui.KeyEnter)
 	if helpPopupState.Active {
 		t.Fatal("palette remained open after executing command")
 	}
-	if cur := g.CurrentView(); cur == nil || cur.Name() != "tasks" {
-		t.Fatalf("palette execution focus = %v, want tasks", cur)
-	}
-	if copied != "[OPEN] Alpha Task" {
-		t.Fatalf("palette action copied %q, want [OPEN] Alpha Task", copied)
+	if cur := g.CurrentView(); cur == nil || cur.Name() != "taskDialogTitle" {
+		t.Fatalf("palette execution focus = %v, want taskDialogTitle", cur)
 	}
 }
 
