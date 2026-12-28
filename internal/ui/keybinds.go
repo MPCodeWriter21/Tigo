@@ -434,25 +434,143 @@ func buildHelpMessage(entries []helpEntry) (string, []helpColumn) {
 	return message.String(), columns
 }
 
+type helpPopupStateType struct {
+	Active         bool
+	OriginView     string
+	OriginalCursor bool
+	OriginValid    bool
+	OriginCX       int
+	OriginCY       int
+	OriginOX       int
+	OriginOY       int
+}
+
+var helpPopupState helpPopupStateType
+
+func helpPopupActive(g *gocui.Gui) bool {
+	if g == nil || !helpPopupState.Active {
+		return false
+	}
+	_, err := g.View("help")
+	return err == nil
+}
+
+func helpCloseLine() string {
+	return activeTheme.HelpKey.Render("[Close]") + "  " + activeTheme.Body.Render("Close help (Esc/Enter)")
+}
+
+func closeHelpPopup(g *gocui.Gui) error {
+	state := helpPopupState
+	if !state.Active {
+		return nil
+	}
+	helpPopupState = helpPopupStateType{}
+	_ = g.DeleteKeybinding("help", gocui.KeyEnter, gocui.ModNone)
+	_ = g.DeleteKeybinding("help", gocui.KeyEsc, gocui.ModNone)
+	_ = g.DeleteKeybinding("help", gocui.MouseLeft, gocui.ModNone)
+	if err := g.DeleteView("help"); err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	origin := state.OriginView
+	if origin == "" {
+		origin = "tasks"
+	}
+	if _, err := g.View(origin); err != nil {
+		origin = "tasks"
+		state.OriginValid = false
+	}
+	g.Cursor = state.OriginalCursor
+	if _, err := g.SetCurrentView(origin); err != nil {
+		if _, fallbackErr := g.SetCurrentView("tasks"); fallbackErr != nil {
+			return fallbackErr
+		}
+		state.OriginValid = false
+	}
+	if err := updateViews(g); err != nil {
+		return err
+	}
+	if state.OriginValid {
+		if ov, err := g.View(origin); err == nil {
+			_ = ov.SetOrigin(state.OriginOX, state.OriginOY)
+			_ = ov.SetCursor(state.OriginCX, state.OriginCY)
+		}
+	}
+	return nil
+}
+
+func mouseHelpLeft(g *gocui.Gui, v *gocui.View) error {
+	if !mouseEnabled() || v == nil || !helpPopupActive(g) {
+		return nil
+	}
+	cellX, cellY := clickCell(g, v)
+	pos := mapViewCellToBuffer(v, cellX, cellY)
+	lines := v.BufferLines()
+	if pos.line < 0 || pos.line >= len(lines) {
+		return nil
+	}
+	line := stripANSI(lines[pos.line])
+	span, ok := spanAfterToken(line, "[Close]", "")
+	if !ok {
+		return nil
+	}
+	runes := []rune(line)
+	col := clampInt(pos.col, 0, len(runes))
+	displayCol := displayWidth(string(runes[:col]))
+	if span.contains(displayCol) {
+		return closeHelpPopup(g)
+	}
+	return nil
+}
+
 // promptHelpKeybindings shows a message box with the effective keybindings and
 // their descriptions, filtered to the current view plus global shortcuts.
 func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
-	entries := helpEntriesFor(v.Name(), activeKeymap)
+	origin := v
+	if origin == nil {
+		origin = g.CurrentView()
+	}
+	originName := "tasks"
+	if origin != nil && origin.Name() != "" {
+		originName = origin.Name()
+	}
+	state := helpPopupStateType{
+		Active:         true,
+		OriginView:     originName,
+		OriginalCursor: g.Cursor,
+	}
+	if ov, err := g.View(originName); err == nil {
+		state.OriginCX, state.OriginCY = ov.Cursor()
+		state.OriginOX, state.OriginOY = ov.Origin()
+		state.OriginValid = true
+	}
+	helpPopupState = state
+
+	entries := helpEntriesFor(originName, activeKeymap)
 	rendered, keyDescriptions := buildHelpMessage(entries)
+	closeLine := ""
+	if mouseEnabled() {
+		closeLine = helpCloseLine()
+	}
+
 	message := strings.Builder{}
+	if closeLine != "" {
+		message.WriteString(closeLine)
+		message.WriteString("\n\n")
+	}
 	message.WriteString(rendered)
 
 	maxX, maxY := g.Size()
 	width := 0
-	height := 1
 	for line := range strings.SplitSeq(message.String(), "\n") {
 		width = max(width, utils.TextLen(line)+4)
-		height++
 	}
-
 	if width > maxX {
 		width = maxX - 1
 		message.Reset()
+		if closeLine != "" {
+			message.WriteString(closeLine)
+			message.WriteString("\n\n")
+		}
 		for _, kd := range keyDescriptions {
 			paddingLength := (width - kd.textLen - 2) / 2
 			padding := strings.Repeat(" ", paddingLength)
@@ -463,33 +581,49 @@ func promptHelpKeybindings(g *gocui.Gui, v *gocui.View) error {
 			fmt.Fprintf(&message, "%s%-*s\n", desc, width-utils.TextLen(desc)-1, " ")
 		}
 	}
+	height := 1
+	for range strings.SplitSeq(message.String(), "\n") {
+		height++
+	}
 	if height > maxY {
 		height = maxY - 1
+	}
+	if width < 4 {
+		width = 4
+	}
+	if height < 3 {
+		height = 3
 	}
 
 	x0 := maxX/2 - width/2
 	y0 := maxY/2 - height/2
-	currentView := v.Name()
-	if hv, err := g.SetView("help", x0, y0, x0+width, y0+height, 0); err != nil {
-		originalCursor := g.Cursor
-		g.Cursor = false
-		if err != gocui.ErrUnknownView {
-			return err
-		}
+	hv, err := g.SetView("help", x0, y0, x0+width, y0+height, 0)
+	if err != nil && err != gocui.ErrUnknownView {
+		return err
+	}
+	if err == gocui.ErrUnknownView {
 		applyPaletteToView(hv)
 		hv.Title = "Help / Keybindings"
 		hv.Editable = false
 		writeThemed(hv, message.String())
-		closeHelp := func(g *gocui.Gui, v *gocui.View) error {
-			g.DeleteKeybinding("help", gocui.KeyEnter, gocui.ModNone)
-			g.DeleteKeybinding("help", gocui.KeyEsc, gocui.ModNone)
-			g.DeleteKeybinding("help", gocui.MouseLeft, gocui.ModNone)
-			return deleteViewAndSetCurrent(currentView, originalCursor, false)(g, v)
-		}
-		g.SetKeybinding("help", gocui.KeyEnter, gocui.ModNone, closeHelp)
-		g.SetKeybinding("help", gocui.KeyEsc, gocui.ModNone, closeHelp)
-		g.SetKeybinding("help", gocui.MouseLeft, gocui.ModNone, closeHelp)
 	}
-	_, err := g.SetCurrentView("help")
+	g.Cursor = false
+	_ = g.DeleteKeybinding("help", gocui.KeyEnter, gocui.ModNone)
+	_ = g.DeleteKeybinding("help", gocui.KeyEsc, gocui.ModNone)
+	_ = g.DeleteKeybinding("help", gocui.MouseLeft, gocui.ModNone)
+	if err := g.SetKeybinding("help", gocui.KeyEnter, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+		return closeHelpPopup(g)
+	}); err != nil {
+		return err
+	}
+	if err := g.SetKeybinding("help", gocui.KeyEsc, gocui.ModNone, func(g *gocui.Gui, _ *gocui.View) error {
+		return closeHelpPopup(g)
+	}); err != nil {
+		return err
+	}
+	if err := g.SetKeybinding("help", gocui.MouseLeft, gocui.ModNone, mouseHelpLeft); err != nil {
+		return err
+	}
+	_, err = g.SetCurrentView("help")
 	return err
 }

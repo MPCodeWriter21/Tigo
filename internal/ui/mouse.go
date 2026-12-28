@@ -1040,6 +1040,13 @@ func mouseEventFilter(g *gocui.Gui, ev *gocui.MouseEvent) {
 			return
 		}
 	}
+	if helpPopupActive(g) && (ev.Key == gocui.MouseLeft || ev.Key == gocui.MouseRight || ev.Key == gocui.MouseMiddle) {
+		if ev.View == nil || ev.View.Name() != "help" {
+			_ = closeHelpPopup(g)
+			ev.Handled = true
+			return
+		}
+	}
 	if isWheelKey(ev.Key) {
 		top := ""
 		if ev.View != nil {

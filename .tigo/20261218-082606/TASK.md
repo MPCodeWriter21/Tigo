@@ -1,6 +1,6 @@
 # Fix help popup click dismissal semantics
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 30
 - TAGS: ui, mouse, ux
 
