@@ -185,7 +185,7 @@ func showFilePathComplete(viewName string, startCol int, trigger, prefix string)
 }
 
 func acShow() {
-	if ac.active && len(ac.items) == 0 {
+	if ac.g == nil || (ac.active && len(ac.items) == 0) {
 		return
 	}
 
@@ -253,7 +253,9 @@ func acShow() {
 }
 
 func acHide() {
-	ac.g.DeleteView("autoComplete")
+	if ac.g != nil {
+		_ = ac.g.DeleteView("autoComplete")
+	}
 	acReset()
 }
 
@@ -272,7 +274,7 @@ func acNext() {
 }
 
 func acAccept(v *gocui.View) {
-	if !ac.active || v.Name() != ac.viewName || ac.selected >= len(ac.items) {
+	if !ac.active || v == nil || v.Name() != ac.viewName || ac.selected < 0 || ac.selected >= len(ac.items) {
 		return
 	}
 

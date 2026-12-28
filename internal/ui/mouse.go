@@ -725,6 +725,44 @@ func mouseBranchesLeft(g *gocui.Gui, v *gocui.View) error {
 	return nil
 }
 
+func mouseAutoCompleteLeft(g *gocui.Gui, v *gocui.View) error {
+	if !mouseEnabled() || v == nil || !ac.active || ac.g == nil {
+		return nil
+	}
+	_, cellY := clickCell(g, v)
+	_, oy := v.Origin()
+	row := cellY + oy
+	if row < 0 || row >= len(ac.items) {
+		return nil
+	}
+	parent, err := ac.g.View(ac.viewName)
+	if err != nil || parent == nil {
+		acHide()
+		return nil
+	}
+	ac.selected = row
+	acAccept(parent)
+	return nil
+}
+
+func mouseAutoCompleteMotion(g *gocui.Gui, v *gocui.View) error {
+	if !mouseEnabled() || v == nil || !ac.active {
+		return nil
+	}
+	_, cellY, ok := mouseViewCell(g, v)
+	if !ok {
+		return nil
+	}
+	_, oy := v.Origin()
+	row := cellY + oy
+	if row < 0 || row >= len(ac.items) || ac.selected == row {
+		return nil
+	}
+	ac.selected = row
+	acShow()
+	return nil
+}
+
 func mouseGlobalLeft(g *gocui.Gui, v *gocui.View) error {
 	if !cfg.UI.Mouse {
 		return nil
@@ -995,6 +1033,13 @@ func mouseEventFilter(g *gocui.Gui, ev *gocui.MouseEvent) {
 	if ev.Key == gocui.MouseRight {
 		ev.SkipCursor = true
 	}
+	if ac.active && (ev.Key == gocui.MouseLeft || ev.Key == gocui.MouseRight || ev.Key == gocui.MouseMiddle) {
+		if ev.View == nil || ev.View.Name() != "autoComplete" {
+			acHide()
+			ev.Handled = true
+			return
+		}
+	}
 	if isWheelKey(ev.Key) {
 		top := ""
 		if ev.View != nil {
@@ -1079,6 +1124,12 @@ func initMouseBindings(g *gocui.Gui) error {
 		if err := bind(name, gocui.MouseLeft, mouseEditableLeft); err != nil {
 			return err
 		}
+	}
+	if err := bind("autoComplete", gocui.MouseLeft, mouseAutoCompleteLeft); err != nil {
+		return err
+	}
+	if err := bind("autoComplete", gocui.MouseMotion, mouseAutoCompleteMotion); err != nil {
+		return err
 	}
 	if err := bind("contextMenu", gocui.MouseLeft, contextMenuMouseLeft); err != nil {
 		return err

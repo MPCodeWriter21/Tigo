@@ -1,6 +1,6 @@
 # Add mouse support to autocomplete popup
 
-- STATUS: OPEN
+- STATUS: CLOSED
 - PRIORITY: 50
 - TAGS: ui, mouse, ux
 
