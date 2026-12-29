@@ -119,8 +119,10 @@ Showing X of Y | [n New] [e Edit] [d Delete] [s Sort] [/ Search] [? Help] | ...
 
 ### Task list (`tasks`)
 
-- Left-click a task row to focus the list and select that task. Clicking the
-  same row twice within 400 ms opens the Edit dialog for that task.
+- Left-click anywhere inside the task list to focus it. Clicking a task row
+  selects that task; clicking empty space below the rows or an empty list keeps
+  the current selection unchanged. Clicking the same task row twice within
+  400 ms opens the Edit dialog for that task.
 - Right-click a task row to open the anchored context menu (Open, Edit, Toggle
   Status, Copy, Undo Delete, Delete). The menu clamps to screen edges. It
   captures the clicked task ID when it opens, so changes to ambient selection or

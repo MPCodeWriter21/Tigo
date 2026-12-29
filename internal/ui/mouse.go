@@ -509,20 +509,21 @@ func contextMenuMouseMotion(g *gocui.Gui, v *gocui.View) error {
 // --- Mouse handlers -------------------------------------------------------
 
 func mouseTasksLeft(g *gocui.Gui, v *gocui.View) error {
-	if !cfg.UI.Mouse {
+	if !mouseEnabled() || v == nil {
 		return nil
 	}
 	if taskMenu.Active {
 		return closeContextMenu(g)
 	}
-	_, cy := v.Cursor()
+	_, cellY := clickCell(g, v)
 	_, oy := v.Origin()
-	row := oy + cy
-	if row < 0 || row >= len(tasks) {
-		return nil
-	}
+	row := oy + cellY
 	if _, err := g.SetCurrentView("tasks"); err != nil {
 		return err
+	}
+	if row < 0 || row >= len(tasks) {
+		lastTaskClickAt = time.Time{}
+		return updateViews(g)
 	}
 
 	now := time.Now()
